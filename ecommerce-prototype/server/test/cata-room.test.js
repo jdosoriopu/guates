@@ -90,6 +90,16 @@ test("the key is kept out of the access log", () => {
   assert.equal(redactUrl("/api/orders/WEB-1001?t=abc123"), "/api/orders/WEB-1001?t=[oculto]");
 });
 
+test("an encoded parameter name does not slip the key or token into the log", () => {
+  const room = redactUrl("/api/cata/ABC234/room?%6b=secret&v=3");
+  assert.ok(!room.includes("secret"), room);
+  assert.ok(room.includes("v=3"), room);
+  assert.ok(!redactUrl("/pedido/confirmacion?%74=tok&x=1").includes("tok"));
+  let malformed;
+  assert.doesNotThrow(() => (malformed = redactUrl("/x?%zz=1&k=secret")));
+  assert.ok(!malformed.includes("secret"), malformed);
+});
+
 test("the cata page is served for guests and the room, noindex", async () => {
   const dist = mkdtempSync(join(tmpdir(), "guates-cata-"));
   const html = "<!doctype html><title>Cata</title>";

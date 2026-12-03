@@ -15,8 +15,35 @@ import fastifyStatic from "@fastify/static";
 import { shippingFor, freeShippingFrom, PACKAGING_G } from "./shipping.js";
 import { renderPage, robotsTxt, sitemapXml, llmsTxt, loadSeoAssets } from "./seo.js";
 
+const SECRET_PARAMS = new Set(["t", "k"]);
+const paramName = (raw) => {
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, " "));
+  } catch {
+    return raw;
+  }
+};
+
 // Order tokens in ?t= and room keys in ?k= unlock private views, so they never reach the access log.
-export const redactUrl = (url) => String(url).replace(/([?&][tk]=)[^&#]*/g, "$1[oculto]");
+// Names are matched decoded (the routes read ?%6b= as k); everything else keeps its original encoding.
+export function redactUrl(url) {
+  const text = String(url);
+  const start = text.indexOf("?");
+  if (start === -1) return text;
+  const hash = text.indexOf("#", start);
+  const end = hash === -1 ? text.length : hash;
+  const query = text
+    .slice(start + 1, end)
+    .split("&")
+    .map((part) => {
+      const eq = part.indexOf("=");
+      if (eq === -1) return part;
+      const name = part.slice(0, eq);
+      return SECRET_PARAMS.has(paramName(name)) ? `${name}=[oculto]` : part;
+    })
+    .join("&");
+  return text.slice(0, start + 1) + query + text.slice(end);
+}
 
 function loggerOptions(logger) {
   if (logger !== true) return logger ?? false;
