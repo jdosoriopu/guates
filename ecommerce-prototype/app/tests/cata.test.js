@@ -4,7 +4,7 @@ import { readdirSync } from "node:fs";
 import content from "../generated/cata-content.js";
 import { coffeeLook, NEUTRAL, BODY } from "../src/cata/coffees.js";
 import { createDrafts, EMPTY, hasContent } from "../src/cata/drafts.js";
-import { routeFor } from "../src/cata/routes.js";
+import { roomLink, routeFor } from "../src/cata/routes.js";
 import { createPoller } from "../src/cata/poller.js";
 import { ApiError, cataApi } from "../src/cata/api.js";
 import { guestScreen, reconcile, leaveCata, nameStore } from "../src/cata/guest-logic.js";
@@ -25,8 +25,17 @@ const fakeStorage = () => {
 
 test("routes: guest, room and nothing", () => {
   assert.deepEqual(routeFor("/cata/abc234", ""), { name: "guest", code: "ABC234" });
-  assert.deepEqual(routeFor("/cata/ABC234/pantalla", "?k=KEY"), { name: "room", code: "ABC234", key: "KEY" });
+  assert.deepEqual(routeFor("/cata/ABC234/pantalla", "#k=KEY"), { name: "room", code: "ABC234", key: "KEY" });
+  assert.deepEqual(routeFor("/cata/ABC234/pantalla", ""), { name: "room", code: "ABC234", key: "" });
   assert.deepEqual(routeFor("/cata", ""), { name: "missing" });
+});
+
+test("the room link carries its key in the fragment, never in the query", () => {
+  const link = roomLink("https://guates.test", "ABC234", "a+b/c=");
+  assert.equal(link, "https://guates.test/cata/ABC234/pantalla#k=a%2Bb%2Fc%3D");
+  const url = new URL(link);
+  assert.equal(url.search, "");
+  assert.deepEqual(routeFor(url.pathname, url.hash), { name: "room", code: "ABC234", key: "a+b/c=" });
 });
 
 test("malformed codes are missing, not a crash", () => {
@@ -256,6 +265,19 @@ test("api: 204 is unchanged, an unreadable 2xx is an error, a 409 keeps its code
   await withFetch({ ok: false, status: 409, json: async () => ({ error: "Este café ya se reveló.", code: "locked" }) }, async () => {
     await assert.rejects(cataApi.save("ABC234", "t", 1, {}), (e) => e instanceof ApiError && e.status === 409 && e.code === "locked" && e.message === "Este café ya se reveló.");
   });
+});
+
+test("api: the room feed sends its key in a header, not in the address", async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => (calls.push({ url, init }), { ok: true, status: 204 });
+  try {
+    await cataApi.room("ABC234", "KEY", 3);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(calls[0].url, "/api/cata/ABC234/room?v=3");
+  assert.equal(calls[0].init.headers.Authorization, "Bearer KEY");
 });
 
 test("guestScreen follows the session", () => {

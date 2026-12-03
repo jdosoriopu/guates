@@ -44,10 +44,11 @@ export function Pantalla({ code, urlKey }) {
 
   // The key opens the feed, so it does not stay in the address bar for anyone to read off the screen.
   useEffect(() => {
-    const url = new URL(window.location.href);
-    if (!url.searchParams.has("k")) return;
-    url.searchParams.delete("k");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    if (!params.has("k")) return;
+    params.delete("k");
+    const rest = params.toString();
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + (rest ? `#${rest}` : ""));
   }, []);
 
   const { data, error } = usePolling((v) => cataApi.room(code, key, v));

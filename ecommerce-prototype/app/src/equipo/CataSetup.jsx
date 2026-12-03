@@ -9,7 +9,7 @@ const NO_CATALOG = 'No pudimos consultar el catálogo. Puedes agregar cafés com
 const FICHAS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
 
 let nextKey = 1;
-const row = (c) => ({ key: nextKey++, contentKey: null, guatesNotes: "", ...c, guatesNotes: c.guatesNotes ?? "" });
+const row = (c) => ({ key: nextKey++, contentKey: null, ...c, guatesNotes: c.guatesNotes ?? "" });
 
 const draftFrom = (d) => ({
   name: d.name,

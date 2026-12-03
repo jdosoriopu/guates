@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { FERIA_ID } from "./helpers.js";
-import { OWNER, login, createCata, host, joinAs, newPhone } from "./cata-helpers.js";
+import { OWNER, login, createCata, host, join, joinAs, newPhone } from "./cata-helpers.js";
 
 const ELEGANTE = { source: "catalogo", variantId: FERIA_ID, name: "Geisha Feria", guatesNotes: "Jazmín y miel" };
 const SORPRESA = { source: "otro", name: "Lote sorpresa" };
@@ -150,7 +150,7 @@ test("the room screen follows the evening and never shows a hidden coffee", asyn
   const { code, roomKey, h } = await openCata(page);
   const room = await newScreen(browser);
 
-  await room.goto(`/cata/${code}/pantalla?k=${encodeURIComponent(roomKey)}`);
+  await room.goto(`/cata/${code}/pantalla#k=${encodeURIComponent(roomKey)}`);
   await expect(heading(room)).toHaveText("Cata de prueba");
   await expect(qr(room)).toBeVisible();
   await expect(room.getByText(`${new URL(test.info().project.use.baseURL).host}/cata/${code}`, { exact: true })).toBeVisible();
@@ -191,19 +191,21 @@ test("the room screen follows the evening and never shows a hidden coffee", asyn
 });
 
 test("the room screen without its key shows nothing", async ({ page, browser }) => {
-  const { code } = await openCata(page, "Cata sin llave");
+  const { code, roomKey } = await openCata(page, "Cata sin llave");
   const room = await newScreen(browser);
-  await room.goto(`/cata/${code}/pantalla?k=mala`);
-  await expect(heading(room)).toHaveText("No encontramos esta cata.");
-  await expect(qr(room)).toHaveCount(0);
-  await expect(room.locator("body")).not.toContainText("Cata sin llave");
+  for (const address of [`/cata/${code}/pantalla?k=${encodeURIComponent(roomKey)}`, `/cata/${code}/pantalla#k=mala`]) {
+    await room.goto(address);
+    await expect(heading(room)).toHaveText("No encontramos esta cata.");
+    await expect(qr(room)).toHaveCount(0);
+    await expect(room.locator("body")).not.toContainText("Cata sin llave");
+  }
   await room.context().close();
 });
 
 test("deleting the cata stops the room screen", async ({ page, browser }) => {
   const { id, code, roomKey } = await openCata(page, "Cata que se borra");
   const room = await newScreen(browser);
-  await room.goto(`/cata/${code}/pantalla?k=${encodeURIComponent(roomKey)}`);
+  await room.goto(`/cata/${code}/pantalla#k=${encodeURIComponent(roomKey)}`);
   await expect(heading(room)).toHaveText("Cata que se borra");
   expect((await page.request.delete(`/api/equipo/catas/${id}`)).status()).toBe(204);
   await expect(heading(room)).toHaveText("No encontramos esta cata.");
@@ -235,7 +237,7 @@ test("a full reveal fits the room screen without scrolling", async ({ page, brow
 
   const ana = await joinAs(browser, created.code, "Ana");
   const room = await newScreen(browser);
-  await room.goto(`/cata/${created.code}/pantalla?k=${encodeURIComponent(created.roomKey)}`);
+  await room.goto(`/cata/${created.code}/pantalla#k=${encodeURIComponent(created.roomKey)}`);
 
   for (const position of [1, 2]) {
     await h.abrirCafe(position);
@@ -320,7 +322,7 @@ test("the host sets up and runs a cata from the dashboard", async ({ page, brows
   const sala = page.getByRole("region", { name: "Pantalla de la sala" });
   await expect(sala.getByRole("button", { name: "Copiar enlace" })).toBeVisible();
   const salaLink = sala.getByRole("link", { name: "Abrir la pantalla" });
-  await expect(salaLink).toHaveAttribute("href", new RegExp(`/cata/${code}/pantalla\\?k=`));
+  await expect(salaLink).toHaveAttribute("href", new RegExp(`/cata/${code}/pantalla#k=`));
   const room = await newScreen(browser);
   await room.goto(await salaLink.getAttribute("href"));
   await expect(heading(room)).toHaveText("Cata de diciembre");
@@ -374,7 +376,7 @@ test("the host sets up and runs a cata from the dashboard", async ({ page, brows
   await room.context().close();
   await expect(page.getByRole("link", { name: "Ver código QR" })).toBeVisible();
   await expect(sala.getByText("La cata terminó: la pantalla muestra el cierre para despedir a todos.")).toBeVisible();
-  await expect(sala.getByRole("link", { name: "Abrir la pantalla" })).toHaveAttribute("href", new RegExp(`/cata/${code}/pantalla\\?k=`));
+  await expect(sala.getByRole("link", { name: "Abrir la pantalla" })).toHaveAttribute("href", new RegExp(`/cata/${code}/pantalla#k=`));
 
   await page.getByRole("navigation", { name: "Tablero" }).getByRole("link", { name: "Catas" }).click();
   const original = page.getByRole("listitem").filter({ hasText: "Cata de diciembre" }).filter({ hasNotText: "(copia)" }).first();
@@ -426,52 +428,80 @@ test("a slow save locks the draft until the server answers", async ({ page }) =>
   expect(saved.name).toBe("Cata lenta, primera");
 });
 
-function recordCataBodies(page) {
-  const bodies = [];
-  page.on("response", async (res) => {
-    if (!new URL(res.url()).pathname.startsWith("/api/cata/")) return;
-    const body = await res.text().catch(() => "");
-    bodies.push(body);
+// Every /api/cata/ response is tagged with the phase in which it arrived; its body read is kept as a promise
+// and awaited before any check on that phase, so a slow or failed read cannot slip past.
+function recordCata(page, phase) {
+  const responses = [];
+  const requests = [];
+  page.on("request", (req) => requests.push(req.url()));
+  page.on("response", (res) => {
+    const url = new URL(res.url());
+    if (!url.pathname.startsWith("/api/cata/")) return;
+    const read = res.status() === 204 ? Promise.resolve({ body: "" }) : res.text().then((body) => ({ body }), (error) => ({ error }));
+    responses.push({ phase: phase.now, status: res.status(), path: url.pathname, read });
   });
-  return bodies;
+  return {
+    requests,
+    async bodies(...phases) {
+      const picked = responses.filter((r) => phases.length === 0 || phases.includes(r.phase));
+      const read = await Promise.all(picked.map(async (r) => ({ ...r, ...(await r.read) })));
+      for (const r of read) expect(r.error, `${r.status} ${r.path}`).toBeUndefined();
+      return read;
+    },
+  };
+}
+
+async function expectBlind(recorder, phase, feed, secrets) {
+  const bodies = await recorder.bodies(phase);
+  expect(bodies.filter((r) => r.status === 200 && r.path.endsWith(feed)).length, `200 ${feed} bodies in ${phase}`).toBeGreaterThan(0);
+  const all = bodies.map((r) => r.body).join("\n");
+  for (const secret of secrets) expect(all, `${secret} in ${phase}`).not.toContain(secret);
 }
 
 const bar = (page, word) =>
   page.getByRole("region", { name: /^Lo que encontró el grupo/ }).getByRole("listitem").filter({ hasText: word });
 
 test("one host, two guests, a late guest and the room screen", async ({ page, browser }) => {
+  const ANA_TEXT = "Como un bocadillo con queso";
+  const BETO_TEXT = "Sabe a la finca de mi abuelo";
+  const COFFEE_1 = ['"identity"', "Geisha", "el_elegante", "Jazmín"];
+  const COFFEE_2 = ["Lote sorpresa", "perezoso"];
+  const phase = { now: "before" };
+
   const { code, roomKey, h } = await openCata(page, "Cata de la noche");
-  const ana = await joinAs(browser, code, "Ana");
-  const beto = await joinAs(browser, code, "Beto");
+  const ana = await newPhone(browser);
   const room = await newScreen(browser);
-  const bodies = [ana, room].map(recordCataBodies);
-  await room.goto(`/cata/${code}/pantalla?k=${encodeURIComponent(roomKey)}`);
+  const anaLog = recordCata(ana, phase);
+  const roomLog = recordCata(room, phase);
+  await join(ana, code, "Ana");
+  const beto = await joinAs(browser, code, "Beto");
+  await room.goto(`/cata/${code}/pantalla#k=${encodeURIComponent(roomKey)}`);
   await expect(heading(room)).toHaveText("Cata de la noche");
-  const recorded = () => bodies.flat().join("\n");
 
   await h.abrirCafe(1);
   for (const phone of [ana, beto]) await expect(heading(phone)).toHaveText("Café 1 de 2");
   await ana.getByRole("button", { name: "chocolate" }).click();
   await ana.getByRole("button", { name: "miel" }).click();
+  await ana.getByLabel("Tus palabras (opcional)").fill(ANA_TEXT);
   await ana.getByRole("button", { name: "Listo" }).click();
   await beto.getByRole("button", { name: "chocolate" }).click();
-  await beto.getByLabel("Tus palabras (opcional)").fill("Sabe a la finca de mi abuelo");
+  await beto.getByLabel("Tus palabras (opcional)").fill(BETO_TEXT);
   await beto.getByRole("button", { name: "Listo" }).click();
   await expect(room.getByText("2 de 2 listos")).toBeVisible();
 
-  for (const secret of ['"identity"', "Geisha", "el_elegante", "Jazmín"]) expect(recorded()).not.toContain(secret);
-  const beforeReveal = bodies.map((b) => b.length);
+  await expectBlind(anaLog, "before", "/state", [...COFFEE_1, ...COFFEE_2]);
+  await expectBlind(roomLog, "before", "/room", [...COFFEE_1, ...COFFEE_2]);
 
+  phase.now = "between";
   await h.revelar(1);
   for (const screen of [ana, beto, room]) {
     await expect(heading(screen)).toHaveText("Café 1 era…");
     await expect(bar(screen, "chocolate")).toContainText("2");
     await expect(bar(screen, "miel")).toContainText("1");
   }
-  await expect(ana.locator("body")).not.toContainText("finca de mi abuelo");
-  await expect(beto.getByRole("region", { name: "Lo que encontraste tú" })).toContainText("Sabe a la finca de mi abuelo");
+  await expect(ana.locator("body")).not.toContainText(BETO_TEXT);
+  await expect(beto.getByRole("region", { name: "Lo que encontraste tú" })).toContainText(BETO_TEXT);
   for (const name of ["Ana", "Beto"]) await expect(room.locator("body")).not.toContainText(name);
-  await expect.poll(recorded).toContain("Geisha");
 
   const carla = await newPhone(browser);
   await carla.goto(`/cata/${code}`);
@@ -483,8 +513,6 @@ test("one host, two guests, a late guest and the room screen", async ({ page, br
   await h.abrirCafe(2);
   for (const phone of [ana, beto, carla]) await expect(heading(phone)).toHaveText("Café 2 de 2");
   await expect(heading(room)).toHaveText("Café 2 de 2");
-  const sinceReveal = bodies.map((b, i) => b.slice(beforeReveal[i])).flat().join("\n");
-  for (const secret of ["Lote sorpresa", "perezoso"]) expect(sinceReveal).not.toContain(secret);
 
   await ana.getByRole("button", { name: "caramelo" }).click();
   await ana.getByRole("button", { name: "Listo" }).click();
@@ -493,6 +521,13 @@ test("one host, two guests, a late guest and the room screen", async ({ page, br
   await beto.context().setOffline(true);
   await beto.getByRole("button", { name: "panela" }).click();
   await expect(beto.getByText("Sin conexión, lo guardamos en tu teléfono")).toBeVisible();
+
+  await expectBlind(anaLog, "between", "/state", COFFEE_2);
+  await expectBlind(roomLog, "between", "/room", COFFEE_2);
+  // The recorder really sees the bodies: coffee 1's identity arrived once it was revealed.
+  expect((await anaLog.bodies("between")).map((r) => r.body).join("\n")).toContain("Geisha");
+
+  phase.now = "after";
   await h.revelar(2);
   await h.terminar();
   await beto.context().setOffline(false);
@@ -509,6 +544,14 @@ test("one host, two guests, a late guest and the room screen", async ({ page, br
   await expect(heading(ana)).toHaveText("Tu cata");
   await expect(ana.getByRole("article", { name: "Café 1 era…" })).toContainText("Geisha Feria");
   await expect(ana.getByRole("article", { name: "Café 2 era…" })).toContainText("caramelo");
+
+  const anaBodies = (await anaLog.bodies()).map((r) => r.body).join("\n");
+  expect(anaBodies).toContain(ANA_TEXT);
+  expect(anaBodies).not.toContain(BETO_TEXT);
+  const roomBodies = (await roomLog.bodies()).map((r) => r.body).join("\n");
+  for (const secret of ["Ana", "Beto", ANA_TEXT, BETO_TEXT]) expect(roomBodies, secret).not.toContain(secret);
+  expect(roomLog.requests.length).toBeGreaterThan(0);
+  for (const url of roomLog.requests) expect(new URL(url).searchParams.has("k"), url).toBe(false);
 
   for (const p of [ana, beto, carla, room]) await p.context().close();
 });

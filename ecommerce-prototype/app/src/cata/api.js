@@ -45,5 +45,5 @@ export const cataApi = {
   state: (code, token, v) => request(`${at(code)}/state${query({ v })}`, { token }),
   save: (code, token, position, answers) =>
     request(`${at(code)}/answers/${encodeURIComponent(position)}`, { method: "PUT", token, body: answers }),
-  room: (code, key, v) => request(`${at(code)}/room${query({ k: key, v })}`),
+  room: (code, key, v) => request(`${at(code)}/room${query({ v })}`, { token: key }),
 };

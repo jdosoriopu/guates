@@ -33,7 +33,7 @@ export async function cataPublicRoutes(app) {
   });
 
   app.get("/:code/room", async (req, reply) => {
-    const state = cata.roomState(req.params.code, req.query?.k);
+    const state = cata.roomState(req.params.code, bearer(req.headers.authorization));
     if (req.query?.v !== undefined && String(state.version) === req.query.v) return reply.code(204).send();
     return state;
   });

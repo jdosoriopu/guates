@@ -8,6 +8,7 @@ import { coffeeLook } from "../cata/coffees.js";
 import { Qr, guestUrl } from "../cata/Qr.jsx";
 import { RevealCard } from "../cata/RevealCard.jsx";
 import { readyCount } from "../cata/room-logic.js";
+import { roomLink } from "../cata/routes.js";
 import { usePolling } from "../cata/usePolling.js";
 
 export { nextAction };
@@ -17,7 +18,7 @@ const QR_DONE_LABEL = "Código QR para volver a ver la cata";
 const NOBODY = "Nadie ha anotado este café todavía. ¿Revelarlo de todos modos?";
 const FINISH = "¿Terminar la cata? Los cafés sin revelar se mostrarán sin resultado del grupo.";
 
-const roomUrl = (d) => `${guestUrl(d.code)}/pantalla?k=${encodeURIComponent(d.roomKey)}`;
+const roomUrl = (d) => roomLink(location.origin, d.code, d.roomKey);
 
 // The shared poller only stops on its own ApiError, so a deleted cata (404) ends the feed here too.
 const pollCata = (id, v) =>

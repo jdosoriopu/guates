@@ -10,10 +10,11 @@ import { opened } from "./cata-helpers.js";
 const NAME = "Ana Lucía";
 const TEXT = "Me recuerda a la finca de mi abuela";
 
-const room = (e, { key = e.roomKey, v, code = e.code } = {}) => {
-  const query = [key === null ? null : `k=${encodeURIComponent(key)}`, v === undefined ? null : `v=${v}`].filter(Boolean).join("&");
-  return e.app.inject(`/api/cata/${code}/room${query ? `?${query}` : ""}`);
-};
+const room = (e, { key = e.roomKey, v, code = e.code } = {}) =>
+  e.app.inject({
+    url: `/api/cata/${code}/room${v === undefined ? "" : `?v=${v}`}`,
+    headers: key === null ? {} : { authorization: `Bearer ${key}` },
+  });
 
 async function tasting() {
   const e = await opened();
@@ -46,6 +47,14 @@ test("the room screen needs its key", async () => {
   assert.deepEqual(ok.json().session, { name: "Cata de diciembre", status: "abierta", total: 2, code: e.code });
   assert.equal(ok.json().current, null);
   assert.equal((await room(e, { v: ok.json().version })).statusCode, 204);
+});
+
+test("the room key only opens the feed from the Authorization header", async () => {
+  const e = await opened();
+  const inQuery = await e.app.inject(`/api/cata/${e.code}/room?k=${encodeURIComponent(e.roomKey)}`);
+  assert.equal(inQuery.statusCode, 404);
+  assert.deepEqual(inQuery.json(), (await room(e, { key: "otra-clave" })).json());
+  assert.equal((await room(e)).statusCode, 200);
 });
 
 test("the room never learns an unrevealed coffee", async () => {

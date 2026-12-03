@@ -18,7 +18,7 @@ Server variables added for this deploy: `ORDER_PREFIX` (default `WEB`) and `TRUS
 The tasting companion ships inside the store: same service, same `store.db`, no new variable and no nginx change.
 
 - Guests open `https://guatescoffeeroasters.co/cata/<código>` (the dashboard shows the code and its QR).
-- The room screen link, `/cata/<código>/pantalla?k=<llave>`, is in the dashboard under *Pantalla de la sala*. The page drops `k` from its address once loaded, and the store's log shows it as `k=[oculto]`. nginx's access log is not changed by this deploy, so it may still record the full address, key included.
+- The room screen link, `/cata/<código>/pantalla#k=<llave>`, is in the dashboard under *Pantalla de la sala*. The key sits in the fragment, which the browser never sends, and the screen asks for its feed with the key in an `Authorization` header. So the key reaches neither the store's log nor nginx's access log (its default format records the request line, not that header). The page also drops `k` from its address once loaded.
 - Data lives in the `cata_*` tables of `store.db`, so the daily `backup.sh` snapshot covers it.
 - Deploying during an event restarts the service for a few seconds. Phones and the room screen keep polling and catch up when it answers again; an answer typed meanwhile stays on the phone and is sent on the next try.
 

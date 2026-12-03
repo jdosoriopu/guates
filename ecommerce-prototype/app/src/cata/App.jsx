@@ -8,7 +8,7 @@ export { routeFor };
 const Pantalla = lazy(() => import("./Pantalla.jsx").then((m) => ({ default: m.Pantalla })));
 
 export function App() {
-  const route = routeFor(window.location.pathname, window.location.search);
+  const route = routeFor(window.location.pathname, window.location.hash);
   if (route.name === "room") {
     return (
       <main className="cata-main cata-main--room">

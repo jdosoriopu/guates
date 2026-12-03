@@ -42,7 +42,10 @@ export async function newPhone(browser) {
 }
 
 export async function joinAs(browser, code, name) {
-  const page = await newPhone(browser);
+  return join(await newPhone(browser), code, name);
+}
+
+export async function join(page, code, name) {
   await page.goto(`/cata/${code}`);
   await page.getByLabel("Tu nombre", { exact: true }).fill(name);
   await page.getByRole("button", { name: "Entrar" }).click();
