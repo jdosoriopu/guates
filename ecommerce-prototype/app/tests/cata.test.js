@@ -11,10 +11,9 @@ import { api as hostApi } from "../src/equipo/api.js";
 import { roomLink, routeFor } from "../src/cata/routes.js";
 import { createPoller } from "../src/cata/poller.js";
 import { ApiError, cataApi } from "../src/cata/api.js";
-import { coffeeOpen, guestScreen, ownNote, reconcile, leaveCata, nameStore, sharedWith } from "../src/cata/guest-logic.js";
+import { coffeeLocked, coffeeOpen, guestScreen, onlyYours, ownNote, reconcile, leaveCata, nameStore, sharedWith } from "../src/cata/guest-logic.js";
 import { createSaveQueue } from "../src/cata/save-queue.js";
-import { roomScreen, roomKey, peopleInside, readyCount } from "../src/cata/room-logic.js";
-import { topWords } from "../src/cata/top-words.js";
+import { barsFor, roomScreen, roomKey, peopleInside, readyCount } from "../src/cata/room-logic.js";
 import { qrModules } from "../src/cata/qr.js";
 
 const KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
@@ -1015,17 +1014,47 @@ test("the QR has a four-module quiet zone around a readable code", () => {
 
 const counted = (pairs) => pairs.map(([word, count]) => ({ word, count }));
 
-test("the room shows at most the eight most chosen words", () => {
-  const few = counted([["miel", 3], ["cacao", 1]]);
-  assert.deepEqual(topWords(few), { shown: few, more: 0 });
+test("guestScreen and roomScreen know the pause", () => {
+  const state = { version: 1, session: { name: "C", status: "abierta", total: 2, words: [] }, current: 1, coffees: [{ position: 1, state: "recuento", answers: null, group: { people: 0, words: [], surprises: [] } }] };
+  assert.equal(guestScreen(state, true), "count");
+  const count = { position: 1, group: { people: 0, words: [], surprises: [] } };
+  assert.equal(roomScreen(roomState({ current: { position: 1, state: "recuento", done: 0 }, count })), "count");
+});
 
-  const eight = counted([["a", 8], ["b", 7], ["c", 6], ["d", 5], ["e", 4], ["f", 3], ["g", 2], ["h", 1]]);
-  assert.deepEqual(topWords(eight), { shown: eight, more: 0 });
+test("a draft that missed the first tap is flagged at the count, not erased", () => {
+  const atCount = (answers) => ({ session: { status: "abierta" }, coffees: [{ position: 1, state: "recuento", answers }] });
+  assert.equal(coffeeLocked({ state: "recuento" }), true);
+  assert.equal(coffeeLocked({ state: "revelado" }), true);
+  assert.equal(coffeeLocked({ state: "abierto" }), false);
 
-  // Server order among ties: w0..w23, with counts 3,3,3,2,2,2,... so ties must keep that order.
-  const many = counted(Array.from({ length: 24 }, (_, i) => [`w${i}`, i < 3 ? 3 : i < 10 ? 2 : 1]));
-  const shuffled = [many[5], ...many.slice(0, 5), ...many.slice(6)];
-  const { shown, more } = topWords(shuffled);
-  assert.equal(more, 16);
-  assert.deepEqual(shown.map((w) => w.word), ["w0", "w1", "w2", "w5", "w3", "w4", "w6", "w7"]);
+  const lost = createDrafts({ storage: fakeStorage(), code: "ABC234" });
+  lost.set(1, { words: ["miel"] });
+  assert.deepEqual(reconcile(lost, atCount(null)), []);
+  assert.equal(lost.get(1).missed, true);
+  assert.deepEqual(lost.get(1).words, ["miel"]);
+
+  const server = { ...EMPTY, words: ["miel"] };
+  const partly = createDrafts({ storage: fakeStorage(), code: "ABC234" });
+  partly.adopt(1, server);
+  partly.set(1, { words: ["miel", "panela"] });
+  assert.deepEqual(reconcile(partly, atCount(server)), []);
+  assert.deepEqual(partly.get(1).counted, server);
+  assert.deepEqual(partly.get(1).words, ["miel", "panela"]);
+});
+
+test("onlyYours lists the guest's counted words that surprised the room", () => {
+  const group = { people: 3, words: counted([["miel", 2], ["vino", 1]]), surprises: ["vino"] };
+  assert.deepEqual(onlyYours({ ...EMPTY, words: ["miel", "vino"] }, group), ["vino"]);
+  assert.deepEqual(onlyYours({ ...EMPTY, words: ["miel", "vino"], missed: true }, group), []);
+});
+
+test("the room's bars leave the surprises out", () => {
+  const { shown, more } = barsFor({ words: counted([["miel", 3], ["vino", 1], ["flores", 1]]), surprises: ["vino"] });
+  assert.deepEqual(shown.map((w) => w.word), ["miel", "flores"]);
+  assert.equal(more, 0);
+
+  const eight = counted([["a", 1], ["b", 5], ["c", 4], ["d", 3], ["e", 3], ["f", 2], ["g", 2], ["h", 1]]);
+  const many = barsFor({ words: [...eight, { word: "z", count: 1 }], surprises: ["z"] });
+  assert.deepEqual(many.shown.map((w) => w.word), ["b", "c", "d", "e", "f", "g"]);
+  assert.equal(many.more, 2);
 });

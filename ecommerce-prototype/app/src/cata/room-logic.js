@@ -1,7 +1,15 @@
 export function roomScreen(state) {
   if (state.session.status === "terminada") return "over";
   if (!state.current) return "waiting";
+  if (state.count) return "count";
   return state.current.state === "revelado" && state.reveal ? "reveal" : "tasting";
+}
+
+// The surprises get their own beat on the room screen, so the bars leave them out. Array.prototype.sort is stable,
+// so words with the same count keep the server's order.
+export function barsFor(group, limit = 6) {
+  const ranked = group.words.filter((w) => !group.surprises.includes(w.word)).sort((a, b) => b.count - a.count);
+  return { shown: ranked.slice(0, limit), more: Math.max(0, ranked.length - limit) };
 }
 
 export const peopleInside = (n) => `${n} ${n === 1 ? "persona" : "personas"} dentro`;

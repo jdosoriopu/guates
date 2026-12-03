@@ -377,7 +377,7 @@ test("a full reveal fits the room screen without scrolling", async ({ page, brow
 
     await h.revelar(position);
     await expect(heading(room)).toHaveText(`Café ${position} era…`);
-    await expect(room.getByText("y 16 palabras más")).toBeVisible();
+    await expect(room.getByText("y 18 palabras más")).toBeVisible();
     await expect(room.getByRole("region", { name: "Lo que encuentra Guates" })).toBeVisible();
     await room.waitForTimeout(500);
     const fit = await room.evaluate(() => {
@@ -496,8 +496,12 @@ test("the host sets up and runs a cata from the dashboard", async ({ page, brows
   await ana.getByRole("button", { name: "Listo" }).click();
   await expect(page.getByText("1 de 1 listos")).toBeVisible();
 
-  await page.getByRole("button", { name: "Revelar" }).click();
+  await page.getByRole("button", { name: "Mostrar lo que encontró la sala" }).click();
+  await expect(page.getByText("Café 1: la sala está viendo el resultado")).toBeVisible();
   await expect(page.getByRole("region", { name: "Lo que encontró el grupo (1 persona)" })).toBeVisible();
+  await expect(heading(room)).toHaveText("Lo que encontró la sala");
+  await roomHidesSecrets("Geisha", "El Elegante", "Lote sorpresa", "Perezoso");
+  await page.getByRole("button", { name: "Revelar quién era" }).click();
   await expect(page.getByRole("article", { name: "Café 1 era…" })).toContainText("Jazmín y miel");
   await expect(heading(room)).toHaveText("Café 1 era…");
   await expect(room.locator("main")).toContainText("Geisha Feria");
@@ -507,17 +511,20 @@ test("the host sets up and runs a cata from the dashboard", async ({ page, brows
   await page.getByRole("button", { name: "Abrir café 2" }).click();
   await expect(heading(room)).toHaveText("Café 2 de 2");
   await roomHidesSecrets("Lote sorpresa", "Perezoso");
-  await page.getByRole("button", { name: "Revelar" }).click();
-  await expect(page.getByText("Nadie ha marcado listo todavía. ¿Revelarlo de todos modos?")).toBeVisible();
+  const mostrar = page.getByRole("button", { name: "Mostrar lo que encontró la sala" });
+  await mostrar.click();
+  await expect(page.getByText("Nadie ha marcado listo todavía. ¿Mostrar el resultado de todos modos?")).toBeVisible();
   // Cancelling a question hands the focus back to the button that asked it.
   await page.getByRole("button", { name: "Cancelar" }).click();
-  await expect(page.getByRole("button", { name: "Revelar" })).toBeFocused();
-  await page.getByRole("button", { name: "Revelar" }).click();
+  await expect(mostrar).toBeFocused();
+  await mostrar.click();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Revelar" })).toBeFocused();
-  await page.getByRole("button", { name: "Revelar" }).click();
-  await page.getByRole("button", { name: "Sí, revelarlo" }).click();
-  await expect(page.getByRole("article", { name: "Café 2 era…" })).toBeVisible();
+  await expect(mostrar).toBeFocused();
+  await mostrar.click();
+  await page.getByRole("button", { name: "Sí, mostrarlo" }).click();
+  // The second tap asks nothing.
+  await page.getByRole("button", { name: "Revelar quién era" }).click();
+  await expect(heading(room)).toHaveText("Café 2 era…");
 
   await page.getByRole("button", { name: "Terminar la cata" }).click();
   await expect(page.getByText("¿Terminar la cata? Los cafés sin revelar se mostrarán sin resultado del grupo.")).toBeVisible();
@@ -686,4 +693,69 @@ test("one host, two guests, a late guest and the room screen", async ({ page, br
   for (const url of roomLog.requests) expect(new URL(url).searchParams.has("k"), url).toBe(false);
 
   for (const p of [ana, beto, carla, room]) await p.context().close();
+});
+
+test("two taps: the room's answers first, then who it was", async ({ page, browser }) => {
+  const SECRETS = { 1: ["Geisha", "el_elegante", "Jazmín"], 2: ["Lote sorpresa"] };
+  await login(page);
+  const { id, code, roomKey } = await createCata(page, { name: "Cata en dos pasos", coffees: [ELEGANTE, SORPRESA] });
+  await page.goto(`/equipo/catas/${id}`);
+  await page.getByRole("button", { name: "Abrir la cata" }).click();
+  await page.getByRole("button", { name: "Sí, abrirla" }).click();
+  await expect(page.getByText("Abierta", { exact: true })).toBeVisible();
+
+  const ana = await newPhone(browser);
+  const room = await newScreen(browser);
+  const anaLog = recordCata(ana);
+  const roomLog = recordCata(room);
+  await join(ana, code, "Ana");
+  const beto = await joinAs(browser, code, "Beto");
+  const carla = await joinAs(browser, code, "Carla");
+  await room.goto(`/cata/${code}/pantalla#k=${encodeURIComponent(roomKey)}`);
+  await expect(heading(room)).toHaveText("Cata en dos pasos");
+
+  await page.getByRole("button", { name: "Abrir café 1" }).click();
+  const phones = [ana, beto, carla];
+  for (const phone of phones) await expect(heading(phone)).toHaveText("Café 1 de 2");
+  // Only Ana picks miel, so it is the room's surprise.
+  await ana.getByRole("button", { name: "miel" }).click();
+  for (const phone of phones) {
+    await phone.getByRole("button", { name: "chocolate" }).click();
+    await phone.getByRole("button", { name: "Listo" }).click();
+  }
+  await expect(page.getByText("3 de 3 listos")).toBeVisible();
+
+  await page.getByRole("button", { name: "Mostrar lo que encontró la sala" }).click();
+  await expect(page.getByText("Café 1: la sala está viendo el resultado")).toBeVisible();
+  for (const phone of phones) {
+    await expect(heading(phone)).toHaveText("Esto encontró la sala");
+    await expect(phone.getByText("Solo una persona encontró…")).toBeVisible();
+    await expect(phone.getByText("En un momento sabremos qué café era.")).toBeVisible();
+  }
+  await expect(ana.getByText("Solo tú encontraste miel.")).toBeVisible();
+  for (const phone of [beto, carla]) await expect(phone.getByText(/Solo tú encontraste/)).toHaveCount(0);
+  await expect(heading(room)).toHaveText("Lo que encontró la sala");
+  await expect(room.getByText("Café 1", { exact: true })).toBeVisible();
+  await expect(room.getByText("Solo una persona encontró…")).toBeVisible();
+  await expect(room.locator(".cata-bars")).toContainText("chocolate");
+  await expect(room.locator(".cata-bars")).not.toContainText("miel");
+  for (const screen of [...phones, room]) {
+    for (const secret of ["Geisha", "El Elegante", "Jazmín"]) await expect(screen.locator("body")).not.toContainText(secret);
+  }
+  for (const name of ["Ana", "Beto", "Carla"]) await expect(room.locator("body")).not.toContainText(name);
+
+  await page.getByRole("button", { name: "Revelar quién era" }).click();
+  for (const screen of [...phones, room]) {
+    await expect(heading(screen)).toHaveText("Café 1 era…");
+    await expect(screen.locator("main")).toContainText("Geisha Feria");
+  }
+
+  const anaBodies = await anaLog.settle();
+  const roomBodies = await roomLog.settle();
+  for (const r of [...anaBodies, ...roomBodies]) expect(blindViolations(r.body, SECRETS), `${r.status} ${r.path}: ${r.body}`).toEqual([]);
+  const bodies = (log) => log.filter((r) => r.status === 200).map((r) => JSON.parse(r.body));
+  expect(bodies(anaBodies).some((b) => b.coffees?.some((c) => c.position === 1 && c.state === "recuento")), "Ana: café 1 en recuento").toBe(true);
+  expect(bodies(roomBodies).some((b) => b.count?.position === 1), "sala: recuento del café 1").toBe(true);
+
+  for (const p of [...phones, room]) await p.context().close();
 });

@@ -29,6 +29,7 @@ export function host(page, id) {
   return {
     abrir: () => call(page, "POST", `/${id}/abrir`),
     abrirCafe: (position) => call(page, "POST", `/${id}/cafes/${position}/abrir`),
+    recuento: (position) => call(page, "POST", `/${id}/cafes/${position}/recuento`),
     revelar: (position) => call(page, "POST", `/${id}/cafes/${position}/revelar`),
     terminar: () => call(page, "POST", `/${id}/terminar`),
   };

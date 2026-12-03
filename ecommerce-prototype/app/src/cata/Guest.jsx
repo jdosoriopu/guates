@@ -9,6 +9,7 @@ import { Join } from "./Join.jsx";
 import { Sheet } from "./Sheet.jsx";
 import { RevealCard } from "./RevealCard.jsx";
 import { Summary } from "./Summary.jsx";
+import { Count } from "./Count.jsx";
 
 const REMOVED = "Ya no estás en esta cata. Si fue un error, vuelve a entrar con tu nombre.";
 const OFFLINE = "Sin conexión, seguimos intentando.";
@@ -179,6 +180,8 @@ function GuestSession({ code, token, drafts, persistent, guestName, notice, focu
             onChange={(patch) => change(current.position, patch)}
           />
         );
+      case "count":
+        return <Count ref={headingRef} position={current.position} group={current.group} own={ownFor(current)} />;
       case "reveal":
         return (
           <RevealCard ref={headingRef} level={1} position={current.position} identity={current.identity} group={current.group} own={ownFor(current)}>

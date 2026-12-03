@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { cataApi } from "./api.js";
 import { usePolling } from "./usePolling.js";
 import { RevealCard } from "./RevealCard.jsx";
+import { GroupPicture } from "./GroupPicture.jsx";
 import { recolour } from "./Illustration.jsx";
 import { Qr, guestUrl } from "./Qr.jsx";
 import { peopleInside, readyCount, roomKey, roomScreen } from "./room-logic.js";
@@ -68,7 +69,7 @@ export function Pantalla({ code, urlKey }) {
     );
   }
   const view = () => {
-    const { session, guests, current, reveal } = data;
+    const { session, guests, current, reveal, count } = data;
 
     switch (roomScreen(data)) {
       case "waiting":
@@ -97,6 +98,14 @@ export function Pantalla({ code, urlKey }) {
               <Qr value={guestUrl(session.code)} size="min(22vh, 14vw)" label={QR_LABEL} />
               <Address code={session.code} />
             </div>
+          </div>
+        );
+      case "count":
+        return (
+          <div className="cata-room cata-room--count">
+            <p className="cata-room-session">Café {count.position}</p>
+            <h1 className="cata-room-title">Lo que encontró la sala</h1>
+            <GroupPicture size="room" level={1} group={count.group} />
           </div>
         );
       case "reveal":

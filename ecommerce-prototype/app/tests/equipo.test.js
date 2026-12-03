@@ -94,9 +94,9 @@ test("routes for catas", () => {
 test("the main button follows the evening", () => {
   const evening = (a, b) => ({ status: "abierta", coffees: [{ position: 1, state: a }, { position: 2, state: b }] });
   assert.deepEqual(nextAction(evening("pendiente", "pendiente")), { kind: "abrir-cafe", position: 1, label: "Abrir café 1" });
-  assert.deepEqual(nextAction(evening("abierto", "pendiente")), { kind: "revelar", position: 1, label: "Revelar" });
+  assert.deepEqual(nextAction(evening("abierto", "pendiente")), { kind: "recuento", position: 1, label: "Mostrar lo que encontró la sala" });
   assert.deepEqual(nextAction(evening("revelado", "pendiente")), { kind: "abrir-cafe", position: 2, label: "Abrir café 2" });
-  assert.deepEqual(nextAction(evening("revelado", "abierto")), { kind: "revelar", position: 2, label: "Revelar" });
+  assert.deepEqual(nextAction(evening("revelado", "abierto")), { kind: "recuento", position: 2, label: "Mostrar lo que encontró la sala" });
   assert.deepEqual(nextAction(evening("revelado", "revelado")), { kind: "terminar", label: "Terminar la cata" });
   assert.equal(nextAction({ ...evening("revelado", "revelado"), status: "terminada" }), null);
 });
@@ -107,15 +107,24 @@ test("a pending confirm is dropped when polling changes what it asked about", ()
     coffees: [{ position: 1, state: a }, { position: 2, state: b }],
     guests,
   });
-  const reveal1 = { kind: "revelar", position: 1 };
+  const count1 = { kind: "recuento", position: 1 };
   const removeAna = { kind: "quitar", guestId: 4, name: "Ana" };
   const finish = { kind: "terminar" };
 
-  assert.equal(confirmStillValid(reveal1, detail("abierto", "pendiente")), true);
-  assert.equal(confirmStillValid(reveal1, detail("revelado", "abierto")), false);
-  assert.equal(confirmStillValid(reveal1, detail("abierto", "pendiente", { status: "terminada" })), false);
+  assert.equal(confirmStillValid(count1, detail("abierto", "pendiente")), true);
+  assert.equal(confirmStillValid(count1, detail("revelado", "abierto")), false);
+  assert.equal(confirmStillValid(count1, detail("abierto", "pendiente", { status: "terminada" })), false);
   assert.equal(confirmStillValid(removeAna, detail("abierto", "pendiente")), true);
   assert.equal(confirmStillValid(removeAna, detail("abierto", "pendiente", { guests: [] })), false);
   assert.equal(confirmStillValid(finish, detail("abierto", "pendiente")), true);
   assert.equal(confirmStillValid(finish, detail("revelado", "revelado", { status: "terminada" })), false);
+});
+
+test("the host's next step is the count, then the reveal", () => {
+  const evening = (a, b) => ({ status: "abierta", coffees: [{ position: 1, state: a }, { position: 2, state: b }], guests: [] });
+  assert.deepEqual(nextAction(evening("abierto", "pendiente")), { kind: "recuento", position: 1, label: "Mostrar lo que encontró la sala" });
+  assert.deepEqual(nextAction(evening("recuento", "pendiente")), { kind: "revelar", position: 1, label: "Revelar quién era" });
+  assert.deepEqual(nextAction(evening("revelado", "pendiente")), { kind: "abrir-cafe", position: 2, label: "Abrir café 2" });
+  assert.equal(confirmStillValid({ kind: "recuento", position: 1 }, evening("abierto", "pendiente")), true);
+  assert.equal(confirmStillValid({ kind: "recuento", position: 1 }, evening("recuento", "pendiente")), false);
 });

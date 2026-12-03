@@ -15,7 +15,7 @@ export { nextAction };
 
 const QR_LABEL = "Código QR para entrar a la cata";
 const QR_DONE_LABEL = "Código QR para volver a ver la cata";
-const NOBODY = "Nadie ha marcado listo todavía. ¿Revelarlo de todos modos?";
+const NOBODY = "Nadie ha marcado listo todavía. ¿Mostrar el resultado de todos modos?";
 const NOT_REVEALED = "No alcanzó a revelarse, así que no tiene resultado del grupo.";
 const FINISH = "¿Terminar la cata? Los cafés sin revelar se mostrarán sin resultado del grupo.";
 
@@ -32,6 +32,7 @@ function currentLine(detail) {
   if (detail.status === "terminada") return "La cata terminó.";
   const c = detail.coffees.find((x) => x.position === detail.current);
   if (!c) return "Todavía no abres ningún café.";
+  if (c.state === "recuento") return `Café ${c.position}: la sala está viendo el resultado`;
   return `Café ${c.position} de ${total} · ${[coffeeLook(c.contentKey).name, c.name].filter(Boolean).join(", ")}`;
 }
 
@@ -113,14 +114,16 @@ export function CataLive({ initial }) {
   const action = nextAction(detail);
   const primary = () => {
     if (action.kind === "abrir-cafe") return run(() => api.openCoffee(id, action.position));
-    if (action.kind === "revelar" && current?.done > 0) return run(() => api.revealCoffee(id, action.position));
-    setAsking(action.kind === "revelar" ? { kind: "revelar", position: action.position } : { kind: "terminar" });
+    if (action.kind === "revelar") return run(() => api.revealCoffee(id, action.position));
+    if (action.kind === "recuento" && current?.done > 0) return run(() => api.countCoffee(id, action.position));
+    setAsking(action.kind === "recuento" ? { kind: "recuento", position: action.position } : { kind: "terminar" });
   };
   // An ended cata reveals nothing more: every coffee is listed, and only the revealed ones have a group picture.
+  // A coffee in the pause is listed too, with the picture the room is seeing.
   const over = detail.status === "terminada";
   const tasting = !over && current?.state === "abierto";
-  const listed = over ? detail.coffees : detail.coffees.filter((c) => c.state === "revelado");
-  const blocking = pending?.kind === "revelar" || pending?.kind === "terminar";
+  const listed = over ? detail.coffees : detail.coffees.filter((c) => c.state === "revelado" || c.state === "recuento");
+  const blocking = pending?.kind === "recuento" || pending?.kind === "terminar";
 
   return (
     <>
@@ -141,8 +144,8 @@ export function CataLive({ initial }) {
             {error}
           </p>
         )}
-        {pending?.kind === "revelar" && (
-          <Confirm message={NOBODY} confirmLabel="Sí, revelarlo" busy={busy} onConfirm={() => run(() => api.revealCoffee(id, pending.position))} onCancel={() => setAsking(null)} />
+        {pending?.kind === "recuento" && (
+          <Confirm message={NOBODY} confirmLabel="Sí, mostrarlo" busy={busy} onConfirm={() => run(() => api.countCoffee(id, pending.position))} onCancel={() => setAsking(null)} />
         )}
         {pending?.kind === "terminar" && (
           <Confirm message={FINISH} confirmLabel="Sí, terminarla" busy={busy} onConfirm={() => run(() => api.finishCata(id))} onCancel={() => setAsking(null)} />
@@ -223,7 +226,7 @@ export function CataLive({ initial }) {
               identity={{ name: c.name, contentKey: c.contentKey, process: c.process, guatesNotes: c.guatesNotes }}
               group={c.group}
             >
-              {c.state !== "revelado" && <p className="cata-reveal-part">{NOT_REVEALED}</p>}
+              {over && c.state !== "revelado" && <p className="cata-reveal-part">{NOT_REVEALED}</p>}
             </RevealCard>
           ))}
         </section>
