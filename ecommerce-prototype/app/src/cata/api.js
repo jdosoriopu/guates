@@ -28,11 +28,10 @@ async function request(path, { method = "GET", token, body } = {}) {
     const json = await res.json().catch(() => null);
     throw new ApiError(res.status, json?.code ?? "server_error", json?.error ?? FALLBACK);
   }
-  try {
-    return await res.json();
-  } catch {
-    throw new ApiError(0, "bad_response", "No pudimos leer la respuesta. Intenta de nuevo.");
-  }
+  const json = await res.json().catch(() => null);
+  // null stays reserved for a real 204, so any other 2xx must carry an object.
+  if (json === null || typeof json !== "object") throw new ApiError(0, "bad_response", "No pudimos leer la respuesta. Intenta de nuevo.");
+  return json;
 }
 
 const at = (code) => `/${encodeURIComponent(code)}`;

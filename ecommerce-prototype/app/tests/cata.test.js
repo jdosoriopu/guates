@@ -234,6 +234,9 @@ test("api: 204 is unchanged, an unreadable 2xx is an error, a 409 keeps its code
   await withFetch({ ok: true, status: 200, json: async () => { throw new SyntaxError("bad"); } }, async () => {
     await assert.rejects(cataApi.state("ABC234", "t", 3), (e) => e instanceof ApiError && e.status === 0 && e.code === "bad_response" && e.message === "No pudimos leer la respuesta. Intenta de nuevo.");
   });
+  await withFetch({ ok: true, status: 200, json: async () => null }, async () => {
+    await assert.rejects(cataApi.state("ABC234", "t", 3), (e) => e instanceof ApiError && e.status === 0 && e.code === "bad_response");
+  });
   await withFetch({ ok: false, status: 409, json: async () => ({ error: "Este café ya se reveló.", code: "locked" }) }, async () => {
     await assert.rejects(cataApi.save("ABC234", "t", 1, {}), (e) => e instanceof ApiError && e.status === 409 && e.code === "locked" && e.message === "Este café ya se reveló.");
   });
