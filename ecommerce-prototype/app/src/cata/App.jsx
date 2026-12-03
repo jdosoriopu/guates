@@ -1,17 +1,20 @@
 import React from "react";
 import { routeFor } from "./routes.js";
+import { Guest } from "./Guest.jsx";
 
 export { routeFor };
 
-// Guest arrives in Task 6 and Pantalla in Task 7; until then each view is a placeholder.
+// Pantalla arrives in Task 7; until then the room view is a placeholder.
 export function App() {
   const route = routeFor(window.location.pathname, window.location.search);
   return (
     <main className="cata-main">
       {route.name === "missing" ? (
         <p>Para entrar a una cata, abre el enlace o escanea el código que te compartieron.</p>
+      ) : route.name === "guest" ? (
+        <Guest code={route.code} />
       ) : (
-        <p role="status">{route.name === "room" ? "Preparando la pantalla de la cata…" : "Preparando tu cata…"}</p>
+        <p role="status">Preparando la pantalla de la cata…</p>
       )}
     </main>
   );

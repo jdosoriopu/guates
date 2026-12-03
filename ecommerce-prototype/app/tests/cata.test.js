@@ -7,6 +7,7 @@ import { createDrafts, EMPTY, hasContent } from "../src/cata/drafts.js";
 import { routeFor } from "../src/cata/routes.js";
 import { createPoller } from "../src/cata/poller.js";
 import { ApiError, cataApi } from "../src/cata/api.js";
+import { guestScreen, reconcile } from "../src/cata/guest-logic.js";
 
 const KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
 const ILLUSTRATIONS = readdirSync(new URL("../../../guates-design-system/assets/Illustrations/", import.meta.url))
@@ -240,4 +241,27 @@ test("api: 204 is unchanged, an unreadable 2xx is an error, a 409 keeps its code
   await withFetch({ ok: false, status: 409, json: async () => ({ error: "Este café ya se reveló.", code: "locked" }) }, async () => {
     await assert.rejects(cataApi.save("ABC234", "t", 1, {}), (e) => e instanceof ApiError && e.status === 409 && e.code === "locked" && e.message === "Este café ya se reveló.");
   });
+});
+
+test("guestScreen follows the session", () => {
+  const coffee = (position, state) => ({ position, state, answers: null });
+  const withToken = (status, current, coffees = []) => ({ version: 1, session: { name: "C", status, total: 2, words: [] }, current, coffees });
+  assert.equal(guestScreen({ version: 1, session: { name: "C", status: "abierta" } }, false), "join");
+  assert.equal(guestScreen({ version: 1, session: { name: "C", status: "borrador" } }, false), "not_started");
+  assert.equal(guestScreen({ version: 1, session: { name: "C", status: "terminada" } }, false), "over");
+  assert.equal(guestScreen(withToken("abierta", null, [coffee(1, "pendiente")]), true), "waiting");
+  assert.equal(guestScreen(withToken("abierta", 1, [coffee(1, "abierto")]), true), "sheet");
+  assert.equal(guestScreen(withToken("abierta", 1, [coffee(1, "revelado"), coffee(2, "pendiente")]), true), "reveal");
+  assert.equal(guestScreen(withToken("terminada", 2, [coffee(1, "revelado"), coffee(2, "revelado")]), true), "summary");
+});
+
+test("reconcile flags drafts that missed the reveal", () => {
+  const drafts = createDrafts({ storage: fakeStorage(), code: "ABC234" });
+  drafts.set(1, { words: ["miel"] });
+  drafts.set(2, { liking: 4 });
+  const state = { session: { status: "abierta" }, coffees: [{ position: 1, state: "revelado" }, { position: 2, state: "abierto" }] };
+  assert.deepEqual(reconcile(drafts, state), [2]);
+  assert.equal(drafts.get(1).missed, true);
+  assert.deepEqual(drafts.get(1).words, ["miel"]);
+  assert.equal(drafts.get(2).missed, undefined);
 });
