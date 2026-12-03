@@ -52,7 +52,8 @@ export function Pantalla({ code, urlKey }) {
 
   const { data, error } = usePolling((v) => cataApi.room(code, key, v));
 
-  if (error?.status === 404) return <h1 className="cata-h1">No encontramos esta cata.</h1>;
+  // The poller only reports the errors that stop it (404 and 401), and none of them can recover.
+  if (error) return <h1 className="cata-h1">No encontramos esta cata.</h1>;
   if (!data) return <p role="status">Preparando la pantalla de la cata…</p>;
 
   const { session, guests, current, reveal } = data;

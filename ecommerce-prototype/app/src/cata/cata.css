@@ -401,7 +401,7 @@ h2:focus-visible {
   line-height: 1.2;
 }
 .cata-reveal--room .cata-reveal-name {
-  font-size: clamp(40px, 4.6vw, 88px);
+  font-size: clamp(40px, 4vw, 88px);
   line-height: 1.08;
 }
 .cata-reveal--room .cata-reveal-personality {
@@ -419,8 +419,40 @@ h2:focus-visible {
   font-size: 1.4em;
   line-height: 1.2;
 }
+/* The room reveal never scrolls: the eight top words wrap in two columns and long notes stop at three lines. */
+.cata-reveal--room .cata-reveal-part {
+  margin-top: clamp(12px, 2.4vh, 32px);
+}
+.cata-reveal--room .cata-bars {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-6);
+  margin-bottom: var(--space-2);
+}
+.cata-reveal--room .cata-bars li {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "word count" "bar bar";
+  row-gap: 2px;
+}
+.cata-reveal--room .cata-bar-word {
+  grid-area: word;
+  overflow-wrap: anywhere;
+}
+.cata-reveal--room .cata-bar-count {
+  grid-area: count;
+}
 .cata-reveal--room .cata-bar {
-  height: 0.6em;
+  grid-area: bar;
+  height: 0.3em;
+}
+.cata-bars-more {
+  font-weight: 500;
+}
+.cata-reveal--room .cata-reveal-notes {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
 }
 
 @media (prefers-reduced-motion: reduce) {

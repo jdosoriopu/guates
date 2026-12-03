@@ -10,6 +10,7 @@ import { ApiError, cataApi } from "../src/cata/api.js";
 import { guestScreen, reconcile, leaveCata, nameStore } from "../src/cata/guest-logic.js";
 import { createSaveQueue } from "../src/cata/save-queue.js";
 import { roomScreen, roomKey, peopleInside, readyCount } from "../src/cata/room-logic.js";
+import { topWords } from "../src/cata/top-words.js";
 import { qrModules } from "../src/cata/qr.js";
 
 const KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
@@ -610,4 +611,21 @@ test("the QR has a four-module quiet zone around a readable code", () => {
   // The finder pattern's corner module sits just inside the quiet zone.
   assert.equal(dark(4, 4), true);
   assert.equal(dark(4, size - 5), true);
+});
+
+const counted = (pairs) => pairs.map(([word, count]) => ({ word, count }));
+
+test("the room shows at most the eight most chosen words", () => {
+  const few = counted([["miel", 3], ["cacao", 1]]);
+  assert.deepEqual(topWords(few), { shown: few, more: 0 });
+
+  const eight = counted([["a", 8], ["b", 7], ["c", 6], ["d", 5], ["e", 4], ["f", 3], ["g", 2], ["h", 1]]);
+  assert.deepEqual(topWords(eight), { shown: eight, more: 0 });
+
+  // Server order among ties: w0..w23, with counts 3,3,3,2,2,2,... so ties must keep that order.
+  const many = counted(Array.from({ length: 24 }, (_, i) => [`w${i}`, i < 3 ? 3 : i < 10 ? 2 : 1]));
+  const shuffled = [many[5], ...many.slice(0, 5), ...many.slice(6)];
+  const { shown, more } = topWords(shuffled);
+  assert.equal(more, 16);
+  assert.deepEqual(shown.map((w) => w.word), ["w0", "w1", "w2", "w5", "w3", "w4", "w6", "w7"]);
 });

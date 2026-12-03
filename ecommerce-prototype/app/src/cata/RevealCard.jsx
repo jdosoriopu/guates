@@ -3,6 +3,7 @@ import { BODY, coffeeLook } from "./coffees.js";
 import { hasContent } from "./drafts.js";
 import { decimal } from "./guest-logic.js";
 import { Illustration } from "./Illustration.jsx";
+import { topWords } from "./top-words.js";
 
 const SCALES = [
   ["sweetness", "Dulzor"],
@@ -23,13 +24,15 @@ function Region({ title, level, children }) {
   );
 }
 
-function Group({ group, level }) {
+function Group({ group, level, size }) {
   if (group.people === 0) return <p className="cata-reveal-part">Nadie alcanzó a anotar este café.</p>;
+  // The room screen is a presentation: only the most chosen words, so the whole reveal fits without scrolling.
+  const { shown, more } = size === "room" ? topWords(group.words) : { shown: group.words, more: 0 };
   return (
     <Region level={level} title={`Lo que encontró el grupo (${group.people} ${group.people === 1 ? "persona" : "personas"})`}>
-      {group.words.length > 0 && (
+      {shown.length > 0 && (
         <ul className="cata-bars">
-          {group.words.map(({ word, count }) => (
+          {shown.map(({ word, count }) => (
             <li key={word}>
               <span className="cata-bar-word">{word}</span>
               <span className="cata-bar" aria-hidden="true">
@@ -40,6 +43,7 @@ function Group({ group, level }) {
           ))}
         </ul>
       )}
+      {more > 0 && <p className="cata-bars-more">y {more} {more === 1 ? "palabra más" : "palabras más"}</p>}
       <dl className="cata-averages">
         {SCALES.filter(([k]) => group[k] != null).map(([k, label]) => (
           <div key={k}>
@@ -114,16 +118,16 @@ export const RevealCard = forwardRef(function RevealCard({ position, identity, g
         <Heading id={headingId} ref={headingRef} tabIndex={-1} className="cata-reveal-kicker">
           Café {position} era…
         </Heading>
-        <Illustration name={look.art} color={look.artInk} size={size === "room" ? 240 : 140} title={branded ? look.name : identity.name} />
+        <Illustration name={look.art} color={look.artInk} size={size === "room" ? "min(240px, 20vh)" : 140} title={branded ? look.name : identity.name} />
         <p className="cata-reveal-name">{branded ? look.name : identity.name}</p>
         {look.personality && <p className="cata-reveal-personality">{look.personality}</p>}
       </div>
       <div className="cata-reveal-body" style={{ background: `var(--${BODY.ground})`, color: `var(--${BODY.ink})` }}>
         {detail && <p className="cata-reveal-detail">{detail}</p>}
-        {group && <Group group={group} level={level} />}
+        {group && <Group group={group} level={level} size={size} />}
         {identity.guatesNotes && (
           <Region level={level} title="Lo que encuentra Guates">
-            <p>{identity.guatesNotes}</p>
+            <p className="cata-reveal-notes">{identity.guatesNotes}</p>
           </Region>
         )}
         {own !== undefined && <Own own={own} group={group} level={level} />}

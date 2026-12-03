@@ -210,3 +210,59 @@ test("deleting the cata stops the room screen", async ({ page, browser }) => {
   await expect(qr(room)).toHaveCount(0);
   await room.context().close();
 });
+
+test("a full reveal fits the room screen without scrolling", async ({ page, browser }) => {
+  await login(page);
+  const words = Array.from({ length: 24 }, (_, i) => `fruta roja muy madura ${String(i + 1).padStart(2, "0")}`);
+  const notes = "Notas de Guates al límite: ".padEnd(280, " jazmín, miel de caña, mandarina y un final largo de cacao");
+  const longName = "Nombre de catación tan largo como lo permite la ficha ".padEnd(60, "x");
+  const created = await (await page.request.post("/api/equipo/catas", { data: { name: "Cata completa" } })).json();
+  const saved = await page.request.put(`/api/equipo/catas/${created.id}`, {
+    data: {
+      name: "Cata completa".padEnd(80, " de la sabana"),
+      date: null,
+      place: null,
+      words,
+      coffees: [
+        { ...ELEGANTE, name: longName, guatesNotes: notes },
+        { source: "otro", name: longName, guatesNotes: notes },
+      ],
+    },
+  });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const h = host(page, created.id);
+  await h.abrir();
+
+  const ana = await joinAs(browser, created.code, "Ana");
+  const room = await newScreen(browser);
+  await room.goto(`/cata/${created.code}/pantalla?k=${encodeURIComponent(created.roomKey)}`);
+
+  for (const position of [1, 2]) {
+    await h.abrirCafe(position);
+    await expect(heading(ana)).toHaveText(`Café ${position} de 2`);
+    for (const word of words) await ana.getByRole("button", { name: word, exact: true }).click();
+    for (const scale of ["Dulzor", "Acidez", "Cuerpo", "¿Qué tanto te gustó?"]) {
+      await ana.getByRole("radiogroup", { name: scale }).getByRole("radio", { name: "4", exact: true }).click();
+    }
+    await ana.getByRole("button", { name: "Listo" }).click();
+    await expect(ana.getByText("Guardado")).toBeVisible();
+    await expect(room.getByText("1 de 1 listos")).toBeVisible();
+
+    await h.revelar(position);
+    await expect(heading(room)).toHaveText(`Café ${position} era…`);
+    await expect(room.getByText("y 16 palabras más")).toBeVisible();
+    await expect(room.getByRole("region", { name: "Lo que encuentra Guates" })).toBeVisible();
+    await room.waitForTimeout(500);
+    const fit = await room.evaluate(() => {
+      const card = document.querySelector(".cata-reveal").getBoundingClientRect();
+      return { scroll: document.documentElement.scrollHeight, height: window.innerHeight, width: window.innerWidth, card: { top: card.top, left: card.left, bottom: card.bottom, right: card.right } };
+    });
+    expect(fit.scroll).toBeLessThanOrEqual(fit.height);
+    expect(fit.card.top).toBeGreaterThanOrEqual(0);
+    expect(fit.card.left).toBeGreaterThanOrEqual(0);
+    expect(fit.card.bottom).toBeLessThanOrEqual(fit.height);
+    expect(fit.card.right).toBeLessThanOrEqual(fit.width);
+  }
+  await ana.context().close();
+  await room.context().close();
+});
