@@ -5,6 +5,8 @@ import content from "../generated/cata-content.js";
 import { coffeeLook, NEUTRAL } from "../src/cata/coffees.js";
 import { createDrafts, EMPTY, hasContent } from "../src/cata/drafts.js";
 import { routeFor } from "../src/cata/routes.js";
+import { createPoller } from "../src/cata/poller.js";
+import { ApiError, cataApi } from "../src/cata/api.js";
 
 const KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
 const ILLUSTRATIONS = readdirSync(new URL("../../../guates-design-system/assets/Illustrations/", import.meta.url))
@@ -20,6 +22,11 @@ test("routes: guest, room and nothing", () => {
   assert.deepEqual(routeFor("/cata/abc234", ""), { name: "guest", code: "ABC234" });
   assert.deepEqual(routeFor("/cata/ABC234/pantalla", "?k=KEY"), { name: "room", code: "ABC234", key: "KEY" });
   assert.deepEqual(routeFor("/cata", ""), { name: "missing" });
+});
+
+test("malformed codes are missing, not a crash", () => {
+  assert.deepEqual(routeFor("/cata/%", ""), { name: "missing" });
+  assert.deepEqual(routeFor("/cata/%E0", ""), { name: "missing" });
 });
 
 test("every content key has a look and unknown keys are neutral", () => {
@@ -91,4 +98,143 @@ test("hasContent", () => {
   assert.equal(hasContent(EMPTY), false);
   assert.equal(hasContent({ ...EMPTY, text: "  " }), false);
   assert.equal(hasContent({ ...EMPTY, liking: 3 }), true);
+});
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+function fakeEnv(visibilityState = "visible") {
+  const listeners = new Set();
+  const timers = new Map();
+  let nextId = 1;
+  const doc = {
+    visibilityState,
+    addEventListener: (type, fn) => type === "visibilitychange" && listeners.add(fn),
+    removeEventListener: (type, fn) => type === "visibilitychange" && listeners.delete(fn),
+  };
+  return {
+    doc,
+    timers,
+    setTimer: (fn, ms) => {
+      timers.set(nextId, { fn, ms });
+      return nextId++;
+    },
+    clearTimer: (id) => timers.delete(id),
+    setVisibility(state) {
+      doc.visibilityState = state;
+      for (const fn of listeners) fn();
+    },
+    async expire() {
+      const [[id, { fn }]] = timers;
+      timers.delete(id);
+      fn();
+      await flush();
+    },
+  };
+}
+
+test("the poller pauses while hidden and catches up when visible again", async () => {
+  const env = fakeEnv();
+  const calls = [];
+  const poller = createPoller({ fetcher: async (v) => (calls.push(v), { version: 1 }), intervalMs: 2000, onData() {}, onFatal() {}, ...env });
+  poller.start();
+  await flush();
+  assert.equal(calls.length, 1);
+  assert.equal(env.timers.size, 1);
+  const [[armedId, armed]] = env.timers;
+  env.setVisibility("hidden");
+  assert.equal(env.timers.size, 0);
+  armed.fn();
+  await flush();
+  assert.equal(calls.length, 1, "a timer armed while visible starts no request once hidden");
+  assert.ok(armedId);
+  env.setVisibility("visible");
+  await flush();
+  assert.equal(calls.length, 2);
+  poller.stop();
+});
+
+test("the poller does not start while hidden", async () => {
+  const env = fakeEnv("hidden");
+  const calls = [];
+  const poller = createPoller({ fetcher: async () => (calls.push(1), null), intervalMs: 2000, onData() {}, onFatal() {}, ...env });
+  poller.start();
+  await flush();
+  assert.equal(calls.length, 0);
+  assert.equal(env.timers.size, 0);
+  poller.stop();
+});
+
+test("unchanged answers call no onData and keep polling", async () => {
+  const env = fakeEnv();
+  const seen = [];
+  const poller = createPoller({ fetcher: async () => null, intervalMs: 2000, onData: (d) => seen.push(d), onFatal() {}, ...env });
+  poller.start();
+  await flush();
+  assert.deepEqual(seen, []);
+  assert.equal([...env.timers.values()][0].ms, 2000);
+  poller.stop();
+});
+
+test("401 and 404 stop the poller for good; other failures keep the interval", async () => {
+  for (const status of [401, 404]) {
+    const env = fakeEnv();
+    const fatal = [];
+    const poller = createPoller({ fetcher: async () => { throw new ApiError(status, "x", "x"); }, intervalMs: 2000, onData() {}, onFatal: (e) => fatal.push(e.status), ...env });
+    poller.start();
+    await flush();
+    assert.deepEqual(fatal, [status]);
+    assert.equal(env.timers.size, 0);
+    env.setVisibility("hidden");
+    env.setVisibility("visible");
+    await flush();
+    assert.deepEqual(fatal, [status]);
+  }
+  for (const status of [0, 500]) {
+    const env = fakeEnv();
+    let calls = 0;
+    const poller = createPoller({ fetcher: async () => { calls++; throw new ApiError(status, "x", "x"); }, intervalMs: 2000, onData() {}, onFatal: () => assert.fail("not fatal"), ...env });
+    poller.start();
+    await flush();
+    assert.equal([...env.timers.values()][0].ms, 2000);
+    await env.expire();
+    assert.equal(calls, 2);
+    assert.equal(env.timers.size, 1);
+    poller.stop();
+  }
+});
+
+test("each poll sends the last version seen", async () => {
+  const env = fakeEnv();
+  const calls = [];
+  const answers = [{ version: 3 }, null, { version: 5 }];
+  const poller = createPoller({ fetcher: async (v) => (calls.push(v), answers.shift() ?? null), intervalMs: 2000, onData() {}, onFatal() {}, ...env });
+  poller.start();
+  await flush();
+  await env.expire();
+  await env.expire();
+  await env.expire();
+  assert.deepEqual(calls, [undefined, 3, 3, 5]);
+  poller.stop();
+});
+
+async function withFetch(response, fn) {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => response;
+  try {
+    await fn();
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+test("api: 204 is unchanged, an unreadable 2xx is an error, a 409 keeps its code", async () => {
+  await withFetch({ ok: true, status: 204, json: async () => assert.fail("no body") }, async () => {
+    assert.equal(await cataApi.state("ABC234", "t", 3), null);
+  });
+  await withFetch({ ok: true, status: 200, json: async () => { throw new SyntaxError("bad"); } }, async () => {
+    await assert.rejects(cataApi.state("ABC234", "t", 3), (e) => e instanceof ApiError && e.status === 0 && e.code === "bad_response" && e.message === "No pudimos leer la respuesta. Intenta de nuevo.");
+  });
+  await withFetch({ ok: false, status: 409, json: async () => ({ error: "Este café ya se reveló.", code: "locked" }) }, async () => {
+    await assert.rejects(cataApi.save("ABC234", "t", 1, {}), (e) => e instanceof ApiError && e.status === 409 && e.code === "locked" && e.message === "Este café ya se reveló.");
+  });
 });

@@ -24,9 +24,15 @@ async function request(path, { method = "GET", token, body } = {}) {
     throw new ApiError(0, "network", FALLBACK);
   }
   if (res.status === 204) return null;
-  const json = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, json?.code ?? "server_error", json?.error ?? FALLBACK);
-  return json;
+  if (!res.ok) {
+    const json = await res.json().catch(() => null);
+    throw new ApiError(res.status, json?.code ?? "server_error", json?.error ?? FALLBACK);
+  }
+  try {
+    return await res.json();
+  } catch {
+    throw new ApiError(0, "bad_response", "No pudimos leer la respuesta. Intenta de nuevo.");
+  }
 }
 
 const at = (code) => `/${encodeURIComponent(code)}`;
