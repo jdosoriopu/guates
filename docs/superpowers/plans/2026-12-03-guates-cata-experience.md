@@ -18,7 +18,7 @@
 - Coffee states, exactly: `pendiente` | `abierto` | `recuento` | `revelado`. Session states unchanged.
 - Blind rule: no response to a guest or to the room may contain a coffee's identity (name, content key, process, Guates's notes, variant id, category key) while its state is `pendiente`, `abierto` or `recuento` and the session is not `terminada`. `coffeeView()` stays the only place that decides it.
 - Privacy rule: the room and other guests only ever get aggregates and words. No guest name on the room screen.
-- No scores, rankings, right or wrong answers anywhere in copy or data.
+- No guest is scored, ranked or told they were right or wrong, in copy or data. Aggregates about coffees (the average liking, the room's favourite coffee, the word of the night) are intended by the spec.
 - A tap is never blocked by an animation. Answers save on every change, as today.
 - Motion: position, scale, opacity and clipping of flat colour only; at most about 1 s per movement; nothing loops. With `prefers-reduced-motion: reduce`, every state shows its final frame at once, in CSS and in JavaScript timers.
 - Design system (`AGENTS.md`): colours only from tokens, text only on approved pairs (`Guates.textPairs`; where a colour named here is not an approved pair, take the nearest approved one), Roboto Slab titles, Roboto text, Caveat Brush only for short handwritten lines, no shadows, gradients or emoji, visible focus, logo only from the SVG master.
