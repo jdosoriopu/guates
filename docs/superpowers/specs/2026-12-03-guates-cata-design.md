@@ -144,13 +144,13 @@ Lo que encuentra Guates
 
 Decided with Juan: the reveal reaches the room on a separate screen, and the host's phone is only the remote. Mirroring the host's control view would show the next coffee's identity and break the blind.
 
-- A page at `/cata/<código>/pantalla?k=<llave>` opened on a laptop or TV. It follows the session by polling, with nothing to press:
+- A page at `/cata/<código>/pantalla#k=<llave>` opened on a laptop or TV. The key rides in the fragment, which a browser never sends to a server; the page reads it, removes it from the address bar and sends it to the room feed in an `Authorization: Bearer` header. It follows the session by polling, with nothing to press:
   - session open, no coffee yet: the session's name, the QR, the short address and the code, and how many people have joined;
   - coffee open: "Café 2 de 4", "Probando…", "10 de 12 listos", with the QR kept small in a corner for late arrivals;
   - coffee revealed: the reveal above, laid out for landscape and for reading across a room;
   - session finished: a closing screen with the Guates signature line.
 - It never shows an unrevealed coffee's identity, a guest's name or an individual answer. Its API follows the same blind rule as the guest API.
-- **Opened by its own key, not the owner login**, so the owner account is never left signed in on a venue laptop. The key is a long random value created with the session and sent as `k`; the dashboard shows the link with a copy button and a small QR to open it on the other device. The key gives read access to that one session's room view and nothing else. Reuse the store's access-log redaction so `k` is not logged (as `?t=` order tokens are today).
+- **Opened by its own key, not the owner login**, so the owner account is never left signed in on a venue laptop. The key is a long random value created with the session; the dashboard shows the link (`…/pantalla#k=<llave>`) with a copy button and a small QR to open it on the other device. The key gives read access to that one session's room view and nothing else. It never travels in a request address, so neither the store's log nor nginx can record it; a key sent as `?k=` is not accepted, and the store's access-log redaction still hides `k` (as it hides `?t=` order tokens) in case someone pastes such a link.
 - The host's QR view stays in the dashboard for events with no second screen; then guests see each reveal on their own phones.
 
 ### Blind tasting

@@ -42,7 +42,7 @@ Server (`server/`):
 - `src/cata.js`: `createCata()`; every rule, validation and query. No HTTP.
 - `src/cata-host-routes.js`: host endpoints, registered inside the guarded scope of `equipo-routes.js`.
 - `src/cata-public-routes.js`: guest and room endpoints under `/api/cata`.
-- `src/app.js`: wire `deps.cata`, register routes, serve `cata.html`, redact `k=`.
+- `src/app.js`: wire `deps.cata`, register routes, serve `cata.html`, redact `k=` (defence in depth: the room key travels in an `Authorization: Bearer` header, never in an address).
 - `src/seo.js`: `Disallow: /cata/`.
 - `test/cata-host.test.js`, `test/cata-guest.test.js`, `test/cata-room.test.js`.
 
@@ -201,7 +201,7 @@ App (`app/`):
 - [ ] **Step 3: Implement** `openCoffee(id, position)`, `reveal(id, position)`, `finish(id)`, `saveAnswers(code, token, position, body)`, `groupPicture`. Rules the tests do not fully fix:
   - `openCoffee(p)`: allowed when the session is `abierta`, coffee `p` is `pendiente`, no coffee is `abierto`, and every coffee before `p` is `revelado`. Coffee `p` already `abierto` → no-op.
   - `reveal(p)`: `abierto` → `revelado`; already `revelado` → no-op.
-  - `finish`: any state → `terminada`; an `abierto` coffee becomes `revelado` first so its answers lock.
+  - `finish`: any state → `terminada`. It reveals nothing (design, host control): a coffee still `abierto` or `pendiente` keeps its state, shows its identity without a group picture, and `saveAnswers` answers 409 `finished` from then on.
   - `saveAnswers` bumps the session version only when the row's `done` changes; `savedAt` is the server time ISO string.
   - `people` counts rows with any word, any scale, liking, or non-empty text.
   - `group` is computed on read from `cata_answers`; no stored aggregate.
@@ -221,7 +221,7 @@ App (`app/`):
 **Interfaces:**
 - Consumes: `coffeeView`, `groupPicture`, `redactUrl` in `app.js`.
 - Produces:
-  - `GET /api/cata/:code/room?k=<roomKey>&v=<version>` → 204 or 200:
+  - `GET /api/cata/:code/room?v=<version>` with the header `Authorization: Bearer <roomKey>` (a key sent as `?k=` is not accepted) → 204 or 200:
     ```
     { version, session: { name, status, total, code }, guests /* count */,
       current: { position, state, done } | null,
@@ -272,7 +272,7 @@ App (`app/`):
   - `"routes: guest, room and nothing"`:
     ```js
     assert.deepEqual(routeFor("/cata/abc234", ""), { name: "guest", code: "ABC234" });
-    assert.deepEqual(routeFor("/cata/ABC234/pantalla", "?k=KEY"), { name: "room", code: "ABC234", key: "KEY" });
+    assert.deepEqual(routeFor("/cata/ABC234/pantalla", "#k=KEY"), { name: "room", code: "ABC234", key: "KEY" });
     assert.deepEqual(routeFor("/cata", ""), { name: "missing" });
     ```
   - `"every content key has a look and unknown keys are neutral"`: for each of the five keys `coffeeLook(k).name` equals `content[k].name` and `art` is one of the ten illustration names; `coffeeLook(null)` and `coffeeLook("gato")` deep-equal `NEUTRAL`.
@@ -363,13 +363,13 @@ App (`app/`):
 - Produces: `Qr({ value, size, label })` rendering an inline SVG with `role="img"` and `aria-label={label}`, modules in `var(--cafe-de-origen)` on `var(--crema-de-papel)` with a 4-module quiet zone; `export const guestUrl = (code) => \`${location.origin}/cata/${code}\``. Reused by Task 8.
 
 - [ ] **Step 1: Write the failing e2e test** `"the room screen follows the evening and never shows a hidden coffee"` (desktop viewport 1280×720 in its own context):
-  1. Open `/cata/<code>/pantalla?k=<roomKey>` on an open session: heading "Cata de prueba"; an image labelled "Código QR para entrar a la cata"; the text of the short address `…/cata/<code>`; the code; "0 personas dentro".
+  1. Open `/cata/<code>/pantalla#k=<roomKey>` on an open session: heading "Cata de prueba"; an image labelled "Código QR para entrar a la cata"; the text of the short address `…/cata/<code>`; the code; "0 personas dentro".
   2. Ana joins → "1 persona dentro".
   3. Host opens 1 → "Café 1 de 2", "Probando…", "0 de 1 listos"; the page does not contain "Geisha" or "El Elegante"; the QR is still present.
   4. Ana presses a chip and "Listo" → "1 de 1 listos".
   5. Host reveals → "Café 1 era…", "El Elegante", "Geisha Feria"; the page does not contain "Ana".
   6. Host finishes → "Gracias por catar con Guates" and "Donde empieza otro mapa del café".
-- [ ] And `"the room screen without its key shows nothing"`: `/cata/<code>/pantalla?k=mala` → "No encontramos esta cata." and no QR.
+- [ ] And `"the room screen without its key shows nothing"`: `/cata/<code>/pantalla#k=mala` (and the right key sent the old way, as `?k=`) → "No encontramos esta cata." and no QR.
 - [ ] And `"deleting the cata stops the room screen"`: host deletes the session → "No encontramos esta cata."
 
 - [ ] **Step 2: Run to verify they fail.** `npm run test:e2e -- --project=cata` → new tests FAIL.
@@ -404,7 +404,7 @@ App (`app/`):
   1. Log in, click "Catas" in the nav → heading "Catas", text "Todavía no hay catas." (or the list); click "Nueva cata"; fill "Nombre de la cata" with "Cata de diciembre"; "Crear".
   2. In the setup: "Agregar café" → choose "El Elegante · Geisha Feria" from the catalog list; the field "Nombre en la cata" holds "Geisha Feria"; fill "Lo que encuentra Guates (opcional)" with "Jazmín y miel". "Agregar café" → "Otro café" → name "Lote sorpresa", "Ficha" = "Perezoso".
   3. The word list shows the 14 default words; remove "vino"; add "mandarina"; "Guardar" → "Guardado".
-  4. "Abrir la cata" → confirm → status chip "Abierta"; "Ver código QR" shows an image labelled "Código QR para entrar a la cata" and the code; "Pantalla de la sala" exposes a "Copiar enlace" button whose link contains `/pantalla?k=`.
+  4. "Abrir la cata" → confirm → status chip "Abierta"; "Ver código QR" shows an image labelled "Código QR para entrar a la cata" and the code; "Pantalla de la sala" exposes a "Copiar enlace" button whose link contains `/pantalla#k=`.
   5. A guest joins as "Ana"; the host sees "1 persona" and "Ana" in the list within 5 s.
   6. Host clicks "Abrir café 1" → "Café 1 de 2 · El Elegante, Geisha Feria" and "0 de 1 listos". Guest marks a word and "Listo" → host sees "1 de 1 listos".
   7. Host clicks "Revelar" → the host's view shows the reveal ("Lo que encontró el grupo (1 persona)") and the button now reads "Abrir café 2".
@@ -419,7 +419,7 @@ App (`app/`):
   - Nav: a third link "Catas" between "Pedidos" and "Ajustes", `aria-current` on the three cata routes.
   - `Catas.jsx`: cards newest first with name, date, status chip ("Borrador", "Abierta", "Terminada"), "N personas", "N cafés"; actions "Duplicar" and "Eliminar" (confirm: "¿Eliminar esta cata? Se borran las respuestas de los invitados.").
   - `CataSetup.jsx` (status `borrador`): fields "Nombre de la cata" (required), "Fecha (opcional)", "Lugar (opcional)"; coffee rows with "Nombre en la cata", "Lo que encuentra Guates (opcional)", move up/down and remove buttons with accessible names ("Subir café 2", "Bajar café 2", "Quitar café 2"); the picker lists `cataOptions()` as "<categoría> · <nombre>" and "Otro café" (with a "Ficha" select: the five names or "Sin ficha"); when `catalogAvailable` is false show "No pudimos consultar el catálogo. Puedes agregar cafés como \"Otro café\"." The word list is editable chips plus an input "Agregar palabra". "Guardar" sends the whole draft; "Abrir la cata" saves first, then confirms "Al abrirla ya no podrás cambiar los cafés ni las palabras.".
-  - `CataLive.jsx` (status `abierta` or `terminada`): polls `api.cata(id, v)` with the same `usePolling`; header "<nombre> · N personas"; current line "Café P de N · <ficha>, <nombre en la cata>"; "D de G listos"; one primary button from `nextAction`; guest list with done marks and "Quitar a <nombre>" (confirm); links "Ver código QR" (`/equipo/catas/:id/qr`, full-screen QR, address and code in large type) and "Pantalla de la sala" (link `…/cata/<code>/pantalla?k=<roomKey>` with "Copiar enlace" and a small QR of that link); every revealed coffee rendered with `RevealCard` (`own` undefined). "Terminar la cata" is also available as a secondary action at any time, with confirm "¿Terminar la cata? Los cafés sin revelar se mostrarán sin resultado del grupo.".
+  - `CataLive.jsx` (status `abierta` or `terminada`): polls `api.cata(id, v)` with the same `usePolling`; header "<nombre> · N personas"; current line "Café P de N · <ficha>, <nombre en la cata>"; "D de G listos"; one primary button from `nextAction`; guest list with done marks and "Quitar a <nombre>" (confirm); links "Ver código QR" (`/equipo/catas/:id/qr`, full-screen QR, address and code in large type) and "Pantalla de la sala" (link `…/cata/<code>/pantalla#k=<roomKey>` with "Copiar enlace" and a small QR of that link); every revealed coffee rendered with `RevealCard` (`own` undefined). "Terminar la cata" is also available as a secondary action at any time, with confirm "¿Terminar la cata? Los cafés sin revelar se mostrarán sin resultado del grupo.".
   - The dashboard already loads `bundle.js`; `RevealCard` keeps using its own `Illustration` and `coffeeLook`, so one component serves all three places.
 
 - [ ] **Step 5: Run the tests.** `npm test`; `npm run test:e2e -- --project=cata`; then the whole suite `npm run test:e2e` → all pass.
