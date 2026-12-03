@@ -15,21 +15,23 @@ export { nextAction };
 
 const QR_LABEL = "Código QR para entrar a la cata";
 const QR_DONE_LABEL = "Código QR para volver a ver la cata";
-const NOBODY = "Nadie ha anotado este café todavía. ¿Revelarlo de todos modos?";
+const NOBODY = "Nadie ha marcado listo todavía. ¿Revelarlo de todos modos?";
+const NOT_REVEALED = "No alcanzó a revelarse, así que no tiene resultado del grupo.";
 const FINISH = "¿Terminar la cata? Los cafés sin revelar se mostrarán sin resultado del grupo.";
 
 const roomUrl = (d) => roomLink(location.origin, d.code, d.roomKey);
 
 // The shared poller only stops on its own ApiError, so a deleted cata (404) ends the feed here too.
-const pollCata = (id, v) =>
-  api.cata(id, v).catch((err) => {
+const pollCata = (id, v, opts) =>
+  api.pollCata(id, v, opts).catch((err) => {
     throw new CataApiError(err.status, "host", err.message);
   });
 
 function currentLine(detail) {
   const total = detail.coffees.length;
+  if (detail.status === "terminada") return "La cata terminó.";
   const c = detail.coffees.find((x) => x.position === detail.current);
-  if (!c) return detail.status === "terminada" ? "La cata terminó." : "Todavía no abres ningún café.";
+  if (!c) return "Todavía no abres ningún café.";
   return `Café ${c.position} de ${total} · ${[coffeeLook(c.contentKey).name, c.name].filter(Boolean).join(", ")}`;
 }
 
@@ -84,7 +86,7 @@ export function CataLive({ initial }) {
   const [asking, setAsking] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { data, error: gone } = usePolling((v) => pollCata(id, v));
+  const { data, error: gone } = usePolling((v, opts) => pollCata(id, v, opts));
   const detail = data && data.version > latest.version ? data : latest;
   const pending = asking && confirmStillValid(asking, detail) ? asking : null;
 
@@ -114,7 +116,10 @@ export function CataLive({ initial }) {
     if (action.kind === "revelar" && current?.done > 0) return run(() => api.revealCoffee(id, action.position));
     setAsking(action.kind === "revelar" ? { kind: "revelar", position: action.position } : { kind: "terminar" });
   };
-  const revealed = detail.coffees.filter((c) => c.state === "revelado");
+  // An ended cata reveals nothing more: every coffee is listed, and only the revealed ones have a group picture.
+  const over = detail.status === "terminada";
+  const tasting = !over && current?.state === "abierto";
+  const listed = over ? detail.coffees : detail.coffees.filter((c) => c.state === "revelado");
   const blocking = pending?.kind === "revelar" || pending?.kind === "terminar";
 
   return (
@@ -130,7 +135,7 @@ export function CataLive({ initial }) {
           Ahora
         </h2>
         <p className="slab-label">{currentLine(detail)}</p>
-        {current?.state === "abierto" && <p className="data">{readyCount(current.done, detail.guests.length)}</p>}
+        {tasting && <p className="data">{readyCount(current.done, detail.guests.length)}</p>}
         {error && (
           <p role="alert" className="eq-error">
             {error}
@@ -173,7 +178,7 @@ export function CataLive({ initial }) {
             <li key={g.id}>
               <span>
                 {g.name}
-                {current?.state === "abierto" && g.done && <span className="eq-guest-done"> · listo</span>}
+                {tasting && g.done && <span className="eq-guest-done"> · listo</span>}
               </span>
               {detail.status === "abierta" && pending?.guestId !== g.id && (
                 <button
@@ -205,19 +210,21 @@ export function CataLive({ initial }) {
         )}
       </section>
 
-      {revealed.length > 0 && (
+      {listed.length > 0 && (
         <section aria-labelledby="eq-revelados">
           <h2 id="eq-revelados" className="eq-h2">
-            Revelados
+            {over ? "Cafés de la cata" : "Revelados"}
           </h2>
-          {revealed.map((c) => (
+          {listed.map((c) => (
             <RevealCard
               key={c.position}
               level={3}
               position={c.position}
               identity={{ name: c.name, contentKey: c.contentKey, process: c.process, guatesNotes: c.guatesNotes }}
               group={c.group}
-            />
+            >
+              {c.state !== "revelado" && <p className="cata-reveal-part">{NOT_REVEALED}</p>}
+            </RevealCard>
           ))}
         </section>
       )}

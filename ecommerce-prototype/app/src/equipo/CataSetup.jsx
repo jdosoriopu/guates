@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import { coffeeLook } from "../cata/coffees.js";
 import { CataChip, Confirm } from "./cata-ui.jsx";
@@ -134,16 +134,43 @@ function Words({ words, onChange }) {
     setWord("");
     setError("");
   };
+  // A moved word keeps the focus on the control that moved it; at either end that control is gone, so its pair takes it.
+  const list = useRef(null);
+  const moved = useRef(null);
+  useEffect(() => {
+    if (!moved.current) return;
+    const { word: w, step } = moved.current;
+    moved.current = null;
+    const item = [...(list.current?.children ?? [])].find((li) => li.dataset.word === w);
+    (item?.querySelector(`[data-step="${step}"]`) ?? item?.querySelector("[data-step]"))?.focus();
+  });
+  const move = (i, step) => {
+    const next = [...words];
+    [next[i], next[i + step]] = [next[i + step], next[i]];
+    moved.current = { word: words[i], step };
+    onChange(next);
+  };
   return (
     <section className="eq-card" aria-labelledby="eq-palabras">
       <h2 id="eq-palabras" className="eq-h2">
         Palabras
       </h2>
       <p className="eq-hint">Las que cada invitado puede marcar. Entre 6 y 24, cada una de hasta 24 caracteres.</p>
-      <ul className="eq-words" aria-label="Palabras">
-        {words.map((w) => (
-          <li key={w} className="eq-word">
-            {w}
+      <p className="eq-hint">Aparecen en este orden en el teléfono de cada invitado.</p>
+      <ul ref={list} className="eq-words" aria-label="Palabras">
+        {words.map((w, i) => (
+          <li key={w} className="eq-word" data-word={w}>
+            <span className="eq-word-text">{w}</span>
+            {i > 0 && (
+              <button type="button" className="eq-word-move" data-step="-1" aria-label={`Subir palabra ${w}`} onClick={() => move(i, -1)}>
+                <span aria-hidden="true">‹</span>
+              </button>
+            )}
+            {i < words.length - 1 && (
+              <button type="button" className="eq-word-move" data-step="1" aria-label={`Bajar palabra ${w}`} onClick={() => move(i, 1)}>
+                <span aria-hidden="true">›</span>
+              </button>
+            )}
             <button type="button" className="eq-word-remove" aria-label={`Quitar ${w}`} onClick={() => onChange(words.filter((x) => x !== w))}>
               <span aria-hidden="true">×</span>
             </button>
