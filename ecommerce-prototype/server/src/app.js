@@ -2,6 +2,7 @@ import Fastify from "fastify";
 import cookie from "@fastify/cookie";
 import { equipoRoutes } from "./equipo-routes.js";
 import { createCata } from "./cata.js";
+import { cataPublicRoutes } from "./cata-public-routes.js";
 import { setOwner } from "./auth.js";
 import { CatalogUnavailable } from "./catalog.js";
 import { listPlaces, placeByCode } from "./places.js";
@@ -41,6 +42,7 @@ export function buildApp(baseDeps) {
   });
   app.register(cookie);
   app.register(equipoRoutes, { prefix: "/api/equipo" });
+  app.register(cataPublicRoutes, { prefix: "/api/cata" });
 
   if (deps.config.env === "test") {
     app.post("/api/test/owner", async (req, reply) => {

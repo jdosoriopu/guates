@@ -7,7 +7,7 @@ export const CONTENT_KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_el
 // No 0/O or 1/I/L, so a code read aloud or off a screen can't be mistyped.
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 6;
-const MAX = { sessionName: 80, date: 80, place: 80, coffees: 12, coffeeName: 60, notes: 280, word: 24 };
+const MAX = { sessionName: 80, date: 80, place: 80, coffees: 12, coffeeName: 60, notes: 280, word: 24, guestName: 40, guests: 60 };
 const WORDS_RANGE = { min: 6, max: 24 };
 const COPY_SUFFIX = " (copia)";
 
@@ -23,6 +23,10 @@ export class CataError extends Error {
 const invalid = (message) => new CataError(422, "invalid", message);
 const notFound = () => new CataError(404, "not_found", "No encontramos esta cata.");
 const notDraft = () => new CataError(409, "not_draft", "Esta cata ya empezó y no se puede editar.");
+const notStarted = () => new CataError(409, "not_started", "Esta cata todavía no empieza.");
+const alreadyFinished = () => new CataError(409, "finished", "Esta cata ya terminó.");
+const unknownGuest = () => new CataError(401, "unknown_guest", "Ya no estás en esta cata.");
+const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
 
 export function tastingName(raw) {
   const name = String(raw ?? "")
@@ -81,6 +85,18 @@ const coffeeJson = (c) => ({
   guatesNotes: c.guates_notes,
   state: c.state,
 });
+
+// The one place the blind rule is enforced: identity leaves the server only for a revealed coffee or a finished session.
+export function coffeeView(c, { finished = false, answers = null, reveal = () => null } = {}) {
+  const view = { position: c.position, state: c.state, answers };
+  if (c.state !== "revelado" && !finished) return view;
+  view.identity = { name: c.name, contentKey: c.content_key, process: c.process, guatesNotes: c.guates_notes };
+  if (c.state === "revelado") view.group = reveal(c);
+  return view;
+}
+
+const currentPosition = (coffees) =>
+  coffees.find((c) => c.state === "abierto")?.position ?? coffees.filter((c) => c.state === "revelado").at(-1)?.position ?? null;
 
 export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.randomBytes }) {
   const stamp = () => new Date(now()).toISOString();
@@ -151,9 +167,12 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       roomKey: s.room_key,
       words: JSON.parse(s.words),
       version: s.version,
-      current: coffees.find((c) => c.state === "abierto")?.position ?? null,
+      current: currentPosition(coffees),
       coffees,
-      guests: [],
+      guests: db
+        .prepare("SELECT id, name FROM cata_guests WHERE session_id = ? ORDER BY id")
+        .all(s.id)
+        .map((g) => ({ id: g.id, name: g.name, done: false })),
     };
   }
 
@@ -264,6 +283,72 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     db.prepare("DELETE FROM cata_sessions WHERE id = ?").run(s.id);
   }
 
+  function open(id) {
+    const s = sessionRow(id);
+    if (s.status === "terminada") throw alreadyFinished();
+    if (s.status === "borrador") {
+      tx(() => {
+        const { n } = db.prepare("SELECT count(*) AS n FROM cata_coffees WHERE session_id = ?").get(s.id);
+        if (n === 0) throw new CataError(422, "no_coffees", "Agrega al menos un café antes de abrir la cata.");
+        db.prepare("UPDATE cata_sessions SET status = 'abierta' WHERE id = ? AND status = 'borrador'").run(s.id);
+        bump(s.id);
+      });
+    }
+    return detail(s.id);
+  }
+
+  const sessionByCode = (code) => {
+    const row = db.prepare("SELECT * FROM cata_sessions WHERE code = ?").get(String(code ?? "").toUpperCase());
+    if (!row) throw notFound();
+    return row;
+  };
+
+  function join(code, rawName) {
+    const name = typeof rawName === "string" ? rawName.trim() : "";
+    if (!name || name.length > MAX.guestName) throw new CataError(422, "invalid_name", "Escribe tu nombre para entrar.");
+    const token = randomBytes(32).toString("base64url");
+    const guestId = tx(() => {
+      const s = sessionByCode(code);
+      if (s.status === "borrador") throw notStarted();
+      if (s.status === "terminada") throw alreadyFinished();
+      const { n } = db.prepare("SELECT count(*) AS n FROM cata_guests WHERE session_id = ?").get(s.id);
+      if (n >= MAX.guests) throw new CataError(409, "full", "Esta cata ya está llena.");
+      const { lastInsertRowid } = db
+        .prepare("INSERT INTO cata_guests (session_id, name, token_hash, joined_at) VALUES (?, ?, ?, ?)")
+        .run(s.id, name, hashToken(token), stamp());
+      bump(s.id);
+      return Number(lastInsertRowid);
+    });
+    return { token, guestId };
+  }
+
+  function guestState(code, token) {
+    const s = sessionByCode(code);
+    if (s.status === "borrador") throw notStarted();
+    if (!token) return { version: s.version, session: { name: s.name, status: s.status } };
+
+    const guest = db.prepare("SELECT id FROM cata_guests WHERE session_id = ? AND token_hash = ?").get(s.id, hashToken(token));
+    if (!guest) throw unknownGuest();
+    const coffees = coffeeRows(s.id);
+    return {
+      version: s.version,
+      session: { name: s.name, status: s.status, total: coffees.length, words: JSON.parse(s.words) },
+      current: currentPosition(coffees),
+      coffees: coffees.map((c) => coffeeView(c, { finished: s.status === "terminada" })),
+    };
+  }
+
+  function removeGuest(id, guestId) {
+    const s = sessionRow(id);
+    tx(() => {
+      const { changes } = Number.isSafeInteger(Number(guestId))
+        ? db.prepare("DELETE FROM cata_guests WHERE id = ? AND session_id = ?").run(Number(guestId), s.id)
+        : { changes: 0 };
+      if (changes === 0) throw new CataError(404, "not_found", "No encontramos a esa persona en la cata.");
+      bump(s.id);
+    });
+  }
+
   async function options() {
     let categories;
     try {
@@ -287,5 +372,5 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     };
   }
 
-  return { list, create, detail, update, duplicate, remove, options };
+  return { list, create, detail, update, duplicate, remove, options, open, join, guestState, removeGuest };
 }
