@@ -26,7 +26,7 @@ const notFound = () => new CataError(404, "not_found", "No encontramos esta cata
 const notDraft = () => new CataError(409, "not_draft", "Esta cata ya empezó y no se puede editar.");
 const notStarted = () => new CataError(409, "not_started", "Esta cata todavía no empieza.");
 const alreadyFinished = () => new CataError(409, "finished", "Esta cata ya terminó.");
-const locked = () => new CataError(409, "locked", "Este café ya se reveló.");
+const locked = () => new CataError(409, "locked", "Este café ya se cerró.");
 const notOpen = () => new CataError(409, "not_open", "Este café todavía no está abierto.");
 const outOfOrder = () => new CataError(409, "out_of_order", "Primero revela el café anterior.");
 const invalidAnswers = () => new CataError(422, "invalid_answers", "Revisa tus respuestas.");
@@ -94,11 +94,12 @@ const coffeeJson = (c) => ({
 });
 
 // The one place the blind rule is enforced: identity leaves the server only for a revealed coffee or a finished session.
+// During the recuento the group picture is shown on its own, before anyone learns which coffee it was.
 export function coffeeView(c, { finished = false, answers = null, reveal = () => null } = {}) {
   const view = { position: c.position, state: c.state, answers };
+  if (c.state === "recuento" || c.state === "revelado") view.group = reveal(c);
   if (c.state !== "revelado" && !finished) return view;
   view.identity = { name: c.name, contentKey: c.content_key, process: c.process, guatesNotes: c.guates_notes };
-  if (c.state === "revelado") view.group = reveal(c);
   return view;
 }
 
@@ -145,7 +146,7 @@ function parseAnswers(body, sessionWords) {
 }
 
 const currentPosition = (coffees) =>
-  coffees.find((c) => c.state === "abierto")?.position ?? coffees.filter((c) => c.state === "revelado").at(-1)?.position ?? null;
+  coffees.find((c) => c.state === "abierto" || c.state === "recuento")?.position ?? coffees.filter((c) => c.state === "revelado").at(-1)?.position ?? null;
 
 export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.randomBytes }) {
   const stamp = () => new Date(now()).toISOString();
@@ -219,7 +220,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     );
     const coffees = rows.map((c) => {
       const json = { ...coffeeJson(c), done: doneBy.get(c.id) ?? 0 };
-      if (c.state === "revelado") json.group = group(c, words);
+      if (c.state === "recuento" || c.state === "revelado") json.group = group(c, words);
       return json;
     });
     const current = currentPosition(coffees);
@@ -447,6 +448,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       current: coffee
         ? { position, state: coffee.state, done: db.prepare("SELECT count(*) AS n FROM cata_answers WHERE coffee_id = ? AND done = 1").get(coffee.id).n }
         : null,
+      count: coffee?.state === "recuento" ? { position, group: view.group } : null,
       reveal: coffee?.state === "revelado" ? { position, identity: view.identity, group: view.group } : null,
     };
   }
@@ -468,10 +470,27 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       if (status === "terminada") throw alreadyFinished();
       const coffee = coffeeAt(s.id, position);
       if (coffee.state === "abierto") return;
-      if (coffee.state === "revelado") throw locked();
-      const blocked = coffeeRows(s.id).some((c) => c.state === "abierto" || (c.position < coffee.position && c.state !== "revelado"));
+      if (coffee.state === "recuento" || coffee.state === "revelado") throw locked();
+      const blocked = coffeeRows(s.id).some((c) => c.state === "abierto" || c.state === "recuento" || (c.position < coffee.position && c.state !== "revelado"));
       if (blocked) throw outOfOrder();
       db.prepare("UPDATE cata_coffees SET state = 'abierto', opened_at = ? WHERE id = ?").run(stamp(), coffee.id);
+      bump(s.id);
+    });
+    return detail(s.id);
+  }
+
+  // First tap: answers lock and the group picture shows, the identity still hidden.
+  function count(id, position) {
+    const s = sessionRow(id);
+    tx(() => {
+      const { status } = sessionRow(s.id);
+      const coffee = coffeeAt(s.id, position);
+      if (coffee.state === "recuento") return;
+      if (status === "borrador") throw notStarted();
+      if (status === "terminada") throw alreadyFinished();
+      if (coffee.state === "revelado") throw locked();
+      if (coffee.state !== "abierto") throw notOpen();
+      db.prepare("UPDATE cata_coffees SET state = 'recuento', counted_at = ? WHERE id = ?").run(stamp(), coffee.id);
       bump(s.id);
     });
     return detail(s.id);
@@ -485,8 +504,9 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       if (coffee.state === "revelado") return;
       if (status === "borrador") throw notStarted();
       if (status === "terminada") throw alreadyFinished();
-      if (coffee.state !== "abierto") throw notOpen();
-      db.prepare("UPDATE cata_coffees SET state = 'revelado', revealed_at = ? WHERE id = ?").run(stamp(), coffee.id);
+      if (coffee.state !== "abierto" && coffee.state !== "recuento") throw notOpen();
+      const at = stamp();
+      db.prepare("UPDATE cata_coffees SET state = 'revelado', counted_at = coalesce(counted_at, ?), revealed_at = ? WHERE id = ?").run(at, at, coffee.id);
       bump(s.id);
     });
     return detail(s.id);
@@ -498,7 +518,9 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       const { status } = sessionRow(s.id);
       if (status === "terminada") return;
       if (status === "borrador") throw notStarted();
-      // Finishing reveals nothing: a coffee still open or pending keeps its state and never gets a group picture.
+      // Finishing reveals only a coffee whose group the room has already seen; one still open or pending keeps its state
+      // and never gets a group picture.
+      db.prepare("UPDATE cata_coffees SET state = 'revelado', revealed_at = ? WHERE session_id = ? AND state = 'recuento'").run(stamp(), s.id);
       db.prepare("UPDATE cata_sessions SET status = 'terminada' WHERE id = ?").run(s.id);
       bump(s.id);
     });
@@ -512,7 +534,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       const guest = guestIn(s, token);
       if (s.status === "terminada") throw alreadyFinished();
       const coffee = coffeeAt(s.id, position);
-      if (coffee.state === "revelado") throw locked();
+      if (coffee.state === "recuento" || coffee.state === "revelado") throw locked();
       if (coffee.state !== "abierto") throw notOpen();
       const a = parseAnswers(body, JSON.parse(s.words));
       const prev = db.prepare("SELECT done FROM cata_answers WHERE guest_id = ? AND coffee_id = ?").get(guest.id, coffee.id);
@@ -561,5 +583,5 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     };
   }
 
-  return { list, create, detail, update, duplicate, remove, options, open, join, guestState, roomState, removeGuest, openCoffee, reveal, finish, saveAnswers, guestId };
+  return { list, create, detail, update, duplicate, remove, options, open, join, guestState, roomState, removeGuest, openCoffee, count, reveal, finish, saveAnswers, guestId };
 }

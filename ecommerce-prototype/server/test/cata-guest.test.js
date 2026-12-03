@@ -262,7 +262,7 @@ test("the evening goes in order", async () => {
 
   const reopen = await e.api("POST", `/catas/${e.id}/cafes/1/abrir`);
   assert.equal(reopen.statusCode, 409);
-  assert.deepEqual(reopen.json(), { error: "Este café ya se reveló.", code: "locked" });
+  assert.deepEqual(reopen.json(), { error: "Este café ya se cerró.", code: "locked" });
   assert.equal((await e.api("POST", `/catas/${e.id}/cafes/2/abrir`)).json().current, 2);
   assert.equal((await e.api("POST", `/catas/${e.id}/cafes/3/abrir`)).statusCode, 404);
 
@@ -296,7 +296,7 @@ test("answers save while the coffee is open and lock at the reveal", async () =>
   await e.api("POST", `/catas/${e.id}/cafes/1/revelar`);
   const late = await e.answer(token, 1, { ...blank, done: true });
   assert.equal(late.statusCode, 409);
-  assert.deepEqual(late.json(), { error: "Este café ya se reveló.", code: "locked" });
+  assert.deepEqual(late.json(), { error: "Este café ya se cerró.", code: "locked" });
   assert.deepEqual((await e.state(token)).json().coffees[0].answers, { ...filled, done: true });
 
   const pending = await e.answer(token, 2, filled);
@@ -526,4 +526,73 @@ test("answers are indexed by coffee", async () => {
   assert.match(index?.sql ?? "", /cata_answers\s*\(\s*coffee_id\s*\)/);
   const plan = e.db.prepare("EXPLAIN QUERY PLAN SELECT * FROM cata_answers WHERE coffee_id = ?").all(1);
   assert.ok(plan.some((row) => /USING INDEX cata_answers_coffee/.test(row.detail)), JSON.stringify(plan));
+});
+
+const step = (e, position, action) => e.api("POST", `/catas/${e.id}/cafes/${position}/${action}`);
+
+test("the first tap locks answers and shows the group without the identity", async () => {
+  const e = await opened();
+  const { token } = (await e.join("Ana")).json();
+  await step(e, 1, "abrir");
+  assert.equal((await e.answer(token, 1, { words: ["miel"], liking: 4 })).statusCode, 200);
+
+  assert.equal((await step(e, 1, "recuento")).statusCode, 200);
+  const res = await e.state(token);
+  const body = res.json();
+  assert.equal(body.current, 1);
+  assert.equal(body.coffees[0].state, "recuento");
+  assert.equal(body.coffees[0].group.people, 1);
+  assert.equal(body.coffees[0].identity, undefined);
+  for (const secret of ["Geisha", "el_elegante", NOTES]) assert.ok(!res.body.includes(secret), secret);
+
+  const late = await e.answer(token, 1, { words: ["miel"], liking: 5 });
+  assert.equal(late.statusCode, 409);
+  assert.deepEqual(late.json(), { error: "Este café ya se cerró.", code: "locked" });
+});
+
+test("taps are idempotent and a direct reveal still works", async () => {
+  const e = await opened();
+  await step(e, 1, "abrir");
+  assert.equal((await step(e, 2, "recuento")).json().code, "not_open");
+  const first = await step(e, 1, "recuento");
+  const second = await step(e, 1, "recuento");
+  assert.equal(first.statusCode, 200);
+  assert.equal(second.statusCode, 200);
+  assert.equal(first.json().coffees[0].state, "recuento");
+  assert.equal(second.json().version, first.json().version);
+  assert.ok(first.json().coffees[0].group);
+
+  assert.equal((await step(e, 1, "revelar")).json().coffees[0].state, "revelado");
+  const again = await step(e, 1, "recuento");
+  assert.equal(again.statusCode, 409);
+  assert.equal(again.json().code, "locked");
+
+  const direct = await opened();
+  await step(direct, 1, "abrir");
+  assert.equal((await step(direct, 1, "revelar")).json().coffees[0].state, "revelado");
+  const row = direct.db.prepare("SELECT counted_at, revealed_at FROM cata_coffees WHERE position = 1").get();
+  assert.ok(row.counted_at);
+  assert.ok(row.revealed_at);
+});
+
+test("the next coffee waits for the second tap", async () => {
+  const e = await opened();
+  await step(e, 1, "abrir");
+  await step(e, 1, "recuento");
+  assert.equal((await step(e, 2, "abrir")).json().code, "out_of_order");
+  await step(e, 1, "revelar");
+  assert.equal((await step(e, 2, "abrir")).statusCode, 200);
+});
+
+test("finishing during the pause reveals that coffee and nothing else", async () => {
+  const e = await opened();
+  await step(e, 1, "abrir");
+  await step(e, 1, "recuento");
+  const res = await e.api("POST", `/catas/${e.id}/terminar`);
+  assert.equal(res.statusCode, 200);
+  const [one, two] = res.json().coffees;
+  assert.equal(one.state, "revelado");
+  assert.ok(one.group);
+  assert.equal(two.state, "pendiente");
+  assert.equal(two.group, undefined);
 });

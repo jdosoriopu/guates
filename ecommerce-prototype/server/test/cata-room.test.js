@@ -85,6 +85,23 @@ test("after the reveal the room gets identity and group, no names", async () => 
   assert.equal(next.reveal, null);
 });
 
+test("during the pause the room gets the group and still no identity", async () => {
+  const e = await tasting();
+  assert.equal((await e.api("POST", `/catas/${e.id}/cafes/1/recuento`)).statusCode, 200);
+  const res = await room(e);
+  const body = res.json();
+  assert.equal(body.current.state, "recuento");
+  assert.equal(body.count.position, 1);
+  assert.equal(body.count.group.people, 1);
+  assert.equal(body.reveal, null);
+  assertHides(res.body, ["Geisha", "el_elegante", NAME, TEXT]);
+
+  assert.equal((await e.api("POST", `/catas/${e.id}/cafes/1/revelar`)).statusCode, 200);
+  const after = (await room(e)).json();
+  assert.equal(after.count, null);
+  assert.equal(after.reveal.identity.name, "Geisha Feria");
+});
+
 test("a deleted session answers 404 to the room", async () => {
   const e = await opened();
   assert.equal((await room(e)).statusCode, 200);
