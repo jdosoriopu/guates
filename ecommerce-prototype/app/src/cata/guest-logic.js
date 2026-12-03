@@ -7,16 +7,37 @@ export function guestScreen(state, hasToken) {
   return current.state === "revelado" ? "reveal" : "sheet";
 }
 
-// A dirty draft whose coffee is already revealed can never reach the group; the rest are still worth sending.
-export function reconcile(drafts, state) {
+// The server is the truth for a coffee that is no longer open: its answers there are what reached the group.
+// A draft whose save is still in flight is left alone until that save settles. Returns the open positions to send.
+export function reconcile(drafts, state, busy = () => false) {
   const byPosition = new Map((state.coffees ?? []).map((c) => [c.position, c]));
+  const dirty = new Set(drafts.dirty());
   const pending = [];
-  for (const position of drafts.dirty()) {
+  for (const [key, draft] of Object.entries(drafts.all())) {
+    const position = Number(key);
     const coffee = byPosition.get(position);
-    if (coffee?.state === "revelado") drafts.markMissed(position);
-    else if (coffee?.state === "abierto") pending.push(position);
+    if (!coffee || !(dirty.has(position) || draft.missed)) continue;
+    if (coffee.state === "abierto") {
+      if (dirty.has(position)) pending.push(position);
+    } else if (coffee.state === "revelado" && !busy(position)) {
+      if (coffee.answers) drafts.adopt(position, coffee.answers);
+      else if (!draft.missed) drafts.markMissed(position);
+    }
   }
   return pending;
 }
 
 export const decimal = (n) => n.toFixed(1).replace(".", ",");
+export function nameStore(storage, code) {
+  const key = `guates.cata.${code}.nombre`;
+  return {
+    get: () => storage.getItem(key),
+    set: (name) => (name ? storage.setItem(key, name) : storage.removeItem(key)),
+  };
+}
+
+// A removed guest's answers must not follow whoever enters next on this phone.
+export function leaveCata({ drafts, names }) {
+  drafts.clear();
+  names.set(null);
+}

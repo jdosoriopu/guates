@@ -2,12 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import content from "../generated/cata-content.js";
-import { coffeeLook, NEUTRAL } from "../src/cata/coffees.js";
+import { coffeeLook, NEUTRAL, BODY } from "../src/cata/coffees.js";
 import { createDrafts, EMPTY, hasContent } from "../src/cata/drafts.js";
 import { routeFor } from "../src/cata/routes.js";
 import { createPoller } from "../src/cata/poller.js";
 import { ApiError, cataApi } from "../src/cata/api.js";
-import { guestScreen, reconcile } from "../src/cata/guest-logic.js";
+import { guestScreen, reconcile, leaveCata, nameStore } from "../src/cata/guest-logic.js";
+import { createSaveQueue } from "../src/cata/save-queue.js";
 
 const KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
 const ILLUSTRATIONS = readdirSync(new URL("../../../guates-design-system/assets/Illustrations/", import.meta.url))
@@ -49,6 +50,17 @@ test("coffee colours are approved pairs", async () => {
     assert.ok(pairs.some((p) => p.ink === look.ink), `${look.tone} / ${look.ink}`);
     assert.ok(pairs.some((p) => p.ink === look.artInk), `${look.tone} / ${look.artInk}`);
   }
+});
+
+test("reveal band meets large text and the body meets body text", async () => {
+  globalThis.window = globalThis;
+  globalThis.React = (await import("react")).default;
+  await import("../../../guates-design-system/components/bundle.js");
+  const ratio = (ground, ink) => window.Guates.textPairs[ground].find((p) => p.ink === ink)?.ratio ?? 0;
+  for (const look of [...KEYS.map(coffeeLook), NEUTRAL]) {
+    assert.ok(ratio(look.tone, look.ink) >= 3, `band ${look.tone} / ${look.ink}`);
+  }
+  assert.ok(ratio(BODY.ground, BODY.ink) >= 4.5, `body ${BODY.ground} / ${BODY.ink}`);
 });
 
 test("drafts keep answers per coffee and survive a reload", () => {
@@ -264,4 +276,196 @@ test("reconcile flags drafts that missed the reveal", () => {
   assert.equal(drafts.get(1).missed, true);
   assert.deepEqual(drafts.get(1).words, ["miel"]);
   assert.equal(drafts.get(2).missed, undefined);
+});
+
+test("reconcile trusts the server for a revealed coffee", () => {
+  const revealed = (answers) => ({ session: { status: "abierta" }, coffees: [{ position: 1, state: "revelado", answers }] });
+  const server = { ...EMPTY, words: ["miel"], liking: 4 };
+
+  const newer = createDrafts({ storage: fakeStorage(), code: "ABC234" });
+  newer.set(1, { words: ["miel", "chocolate"], liking: 4 });
+  assert.deepEqual(reconcile(newer, revealed(server)), []);
+  assert.deepEqual(newer.get(1), server);
+  assert.deepEqual(newer.dirty(), []);
+
+  const lost = createDrafts({ storage: fakeStorage(), code: "ABC234" });
+  lost.set(1, { words: ["miel"] });
+  reconcile(lost, revealed(null));
+  assert.equal(lost.get(1).missed, true);
+  assert.deepEqual(lost.get(1).words, ["miel"]);
+
+  // A missed draft is corrected once the server shows it did count.
+  reconcile(lost, revealed(server));
+  assert.deepEqual(lost.get(1), server);
+});
+
+test("leaving a cata forgets the token, the name and every draft", () => {
+  const storage = fakeStorage();
+  const drafts = createDrafts({ storage, code: "ABC234" });
+  const names = nameStore(storage, "ABC234");
+  drafts.setToken("t1");
+  names.set("Ana");
+  drafts.set(1, { words: ["miel"], text: "dulce" });
+  leaveCata({ drafts, names });
+  const again = createDrafts({ storage, code: "ABC234" });
+  assert.equal(again.token(), null);
+  assert.equal(names.get(), null);
+  assert.deepEqual(again.all(), {});
+  assert.deepEqual(again.get(1), EMPTY);
+});
+
+function fakeTimers() {
+  const pending = new Map();
+  let next = 1;
+  return {
+    setTimer: (fn, ms) => (pending.set(next, { fn, ms }), next++),
+    clearTimer: (id) => pending.delete(id),
+    pending: () => [...pending.values()],
+    async fire() {
+      const [[id, t]] = [...pending];
+      pending.delete(id);
+      t.fn();
+      await settle();
+    },
+  };
+}
+const settle = () => new Promise((r) => setImmediate(r));
+const deferred = () => {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => ((resolve = res), (reject = rej)));
+  return { promise, resolve, reject };
+};
+
+function queueFor({ save, open = () => true, drafts = createDrafts({ storage: fakeStorage(), code: "ABC234" }) } = {}) {
+  const timers = fakeTimers();
+  const statuses = [];
+  let removed = 0;
+  let settled = 0;
+  const queue = createSaveQueue({
+    drafts,
+    save,
+    isOpen: open,
+    onStatus: (s) => statuses.push(s),
+    onRemoved: () => removed++,
+    onSettled: () => settled++,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+  });
+  return { queue, drafts, timers, statuses, removed: () => removed, settled: () => settled };
+}
+
+test("a send that arrives during a save never leaves the status at saving", async () => {
+  const first = deferred();
+  const calls = [];
+  const q = queueFor({ save: (p, a) => (calls.push(a), first.promise) });
+  q.drafts.set(1, { words: ["miel"] });
+  q.queue.send(1);
+  q.queue.send(1);
+  assert.equal(q.statuses.at(-1).status, "saving");
+  first.resolve({ savedAt: "x" });
+  await settle();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(q.drafts.dirty(), []);
+  assert.equal(q.statuses.at(-1).status, "saved");
+});
+
+test("a 503 shows a message and retries until it saves", async () => {
+  let n = 0;
+  const q = queueFor({ save: async () => (++n === 1 ? Promise.reject(new ApiError(503, "server_error", "x")) : { savedAt: "x" }) });
+  q.drafts.set(1, { liking: 3 });
+  q.queue.send(1);
+  await settle();
+  assert.equal(q.statuses.at(-1).status, "retrying");
+  assert.match(q.statuses.at(-1).message, /intentamos de nuevo/);
+  assert.equal(q.timers.pending().length, 1);
+  await q.timers.fire();
+  assert.equal(n, 2);
+  assert.equal(q.statuses.at(-1).status, "saved");
+  assert.deepEqual(q.drafts.dirty(), []);
+});
+
+test("retries stop once the coffee is no longer open", async () => {
+  let open = true;
+  let n = 0;
+  const q = queueFor({ open: () => open, save: async () => (n++, Promise.reject(new ApiError(0, "network", "x"))) });
+  q.drafts.set(1, { liking: 3 });
+  q.queue.send(1);
+  await settle();
+  assert.equal(q.statuses.at(-1).status, "offline");
+  open = false;
+  await q.timers.fire();
+  assert.equal(n, 1);
+  assert.equal(q.timers.pending().length, 0);
+  assert.deepEqual(q.drafts.dirty(), [1]);
+});
+
+test("a 400 shows the server's message once and does not loop", async () => {
+  let n = 0;
+  const q = queueFor({ save: async () => (n++, Promise.reject(new ApiError(400, "invalid_answers", "Revisa tus respuestas."))) });
+  q.drafts.set(1, { liking: 3 });
+  q.queue.send(1);
+  await settle();
+  assert.deepEqual(q.statuses.at(-1), { status: "error", message: "Revisa tus respuestas." });
+  assert.equal(q.timers.pending().length, 0);
+  q.queue.send(1);
+  await settle();
+  assert.equal(n, 1);
+  assert.deepEqual(q.drafts.dirty(), [1]);
+});
+
+test("a 401 while saving goes through the removed flow", async () => {
+  const q = queueFor({ save: async () => Promise.reject(new ApiError(401, "unknown_guest", "Ya no estás en esta cata.")) });
+  q.drafts.set(1, { liking: 3 });
+  q.queue.send(1);
+  await settle();
+  assert.equal(q.removed(), 1);
+});
+
+test("a reveal during a save waits for it, and the acknowledged answers are not missed", async () => {
+  const inFlight = deferred();
+  const q = queueFor({ save: () => inFlight.promise });
+  q.drafts.set(1, { words: ["miel"] });
+  q.queue.send(1);
+  const answers = q.drafts.get(1);
+  const state = { session: { status: "abierta" }, coffees: [{ position: 1, state: "revelado", answers }] };
+  assert.deepEqual(reconcile(q.drafts, state, q.queue.busy), []);
+  assert.equal(q.drafts.get(1).missed, undefined);
+  inFlight.resolve({ savedAt: "x" });
+  await settle();
+  assert.equal(q.settled(), 1);
+  reconcile(q.drafts, state, q.queue.busy);
+  assert.equal(q.drafts.get(1).missed, undefined);
+  assert.deepEqual(q.drafts.dirty(), []);
+});
+
+test("a locked reply leaves the decision to the revealed state", async () => {
+  const q = queueFor({ save: async () => Promise.reject(new ApiError(409, "locked", "Este café ya se reveló.")) });
+  q.drafts.set(1, { words: ["miel"] });
+  q.queue.send(1);
+  await settle();
+  assert.equal(q.settled(), 1);
+  assert.equal(q.statuses.at(-1).status, null);
+  reconcile(q.drafts, { session: { status: "abierta" }, coffees: [{ position: 1, state: "revelado", answers: null }] }, q.queue.busy);
+  assert.equal(q.drafts.get(1).missed, true);
+});
+
+test("settling never resends at once: a failure waits for its retry and a locked coffee is not sent again", async () => {
+  let n = 0;
+  let fail = new ApiError(0, "network", "x");
+  const q = queueFor({ save: async () => (n++, Promise.reject(fail)) });
+  q.drafts.set(1, { words: ["miel"] });
+  q.queue.send(1);
+  await settle();
+  q.queue.send(1);
+  await settle();
+  assert.equal(n, 1);
+  assert.equal(q.statuses.at(-1).status, "offline");
+
+  fail = new ApiError(409, "locked", "Este café ya se reveló.");
+  await q.timers.fire();
+  assert.equal(n, 2);
+  q.queue.send(1);
+  q.queue.change(1);
+  await q.timers.fire();
+  assert.equal(n, 2);
 });

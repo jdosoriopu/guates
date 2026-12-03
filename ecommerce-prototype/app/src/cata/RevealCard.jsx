@@ -1,5 +1,5 @@
 import React, { forwardRef, useId } from "react";
-import { coffeeLook } from "./coffees.js";
+import { BODY, coffeeLook } from "./coffees.js";
 import { hasContent } from "./drafts.js";
 import { decimal } from "./guest-logic.js";
 import { Illustration } from "./Illustration.jsx";
@@ -27,17 +27,19 @@ function Group({ group, level }) {
   if (group.people === 0) return <p className="cata-reveal-part">Nadie alcanzó a anotar este café.</p>;
   return (
     <Region level={level} title={`Lo que encontró el grupo (${group.people} ${group.people === 1 ? "persona" : "personas"})`}>
-      <ul className="cata-bars">
-        {group.words.map(({ word, count }) => (
-          <li key={word}>
-            <span className="cata-bar-word">{word}</span>
-            <span className="cata-bar" aria-hidden="true">
-              <span style={{ width: `${(count / group.people) * 100}%` }} />
-            </span>
-            <span className="cata-bar-count">{count}</span>
-          </li>
-        ))}
-      </ul>
+      {group.words.length > 0 && (
+        <ul className="cata-bars">
+          {group.words.map(({ word, count }) => (
+            <li key={word}>
+              <span className="cata-bar-word">{word}</span>
+              <span className="cata-bar" aria-hidden="true">
+                <span style={{ width: `${(count / group.people) * 100}%` }} />
+              </span>
+              <span className="cata-bar-count">{count}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <dl className="cata-averages">
         {SCALES.filter(([k]) => group[k] != null).map(([k, label]) => (
           <div key={k}>
@@ -107,26 +109,26 @@ export const RevealCard = forwardRef(function RevealCard({ position, identity, g
   const Heading = `h${level}`;
 
   return (
-    <article
-      className={`cata-reveal cata-reveal--${size}`}
-      aria-labelledby={headingId}
-      style={{ background: `var(--${look.tone})`, color: `var(--${look.ink})` }}
-    >
-      <Heading id={headingId} ref={headingRef} tabIndex={-1} className="cata-reveal-kicker">
-        Café {position} era…
-      </Heading>
-      <Illustration name={look.art} color={look.artInk} size={size === "room" ? 240 : 140} title={branded ? look.name : identity.name} />
-      <p className="cata-reveal-name">{branded ? look.name : identity.name}</p>
-      {look.personality && <p className="cata-reveal-personality">{look.personality}</p>}
-      {detail && <p>{detail}</p>}
-      {group && <Group group={group} level={level} />}
-      {identity.guatesNotes && (
-        <Region level={level} title="Lo que encuentra Guates">
-          <p>{identity.guatesNotes}</p>
-        </Region>
-      )}
-      {own !== undefined && <Own own={own} group={group} level={level} />}
-      {children}
+    <article className={`cata-reveal cata-reveal--${size}`} aria-labelledby={headingId}>
+      <div className="cata-reveal-band" style={{ background: `var(--${look.tone})`, color: `var(--${look.ink})` }}>
+        <Heading id={headingId} ref={headingRef} tabIndex={-1} className="cata-reveal-kicker">
+          Café {position} era…
+        </Heading>
+        <Illustration name={look.art} color={look.artInk} size={size === "room" ? 240 : 140} title={branded ? look.name : identity.name} />
+        <p className="cata-reveal-name">{branded ? look.name : identity.name}</p>
+        {look.personality && <p className="cata-reveal-personality">{look.personality}</p>}
+      </div>
+      <div className="cata-reveal-body" style={{ background: `var(--${BODY.ground})`, color: `var(--${BODY.ink})` }}>
+        {detail && <p className="cata-reveal-detail">{detail}</p>}
+        {group && <Group group={group} level={level} />}
+        {identity.guatesNotes && (
+          <Region level={level} title="Lo que encuentra Guates">
+            <p>{identity.guatesNotes}</p>
+          </Region>
+        )}
+        {own !== undefined && <Own own={own} group={group} level={level} />}
+        {children}
+      </div>
     </article>
   );
 });

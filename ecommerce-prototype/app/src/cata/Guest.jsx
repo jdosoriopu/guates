@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { cataApi } from "./api.js";
 import { createDrafts } from "./drafts.js";
-import { guestScreen, reconcile } from "./guest-logic.js";
+import { guestScreen, leaveCata, nameStore, reconcile } from "./guest-logic.js";
+import { createSaveQueue } from "./save-queue.js";
 import { usePolling } from "./usePolling.js";
 import { Join } from "./Join.jsx";
 import { Sheet } from "./Sheet.jsx";
@@ -9,20 +10,10 @@ import { RevealCard } from "./RevealCard.jsx";
 import { Summary } from "./Summary.jsx";
 
 const REMOVED = "Ya no estás en esta cata. Si fue un error, vuelve a entrar con tu nombre.";
-const SAVE_DELAY_MS = 600;
-const RETRY_MS = 3000;
-
-const nameStore = (code) => {
-  const key = `guates.cata.${code}.nombre`;
-  return {
-    get: () => window.localStorage.getItem(key),
-    set: (name) => (name ? window.localStorage.setItem(key, name) : window.localStorage.removeItem(key)),
-  };
-};
 
 export function Guest({ code }) {
   const drafts = useMemo(() => createDrafts({ storage: window.localStorage, code }), [code]);
-  const names = useMemo(() => nameStore(code), [code]);
+  const names = useMemo(() => nameStore(window.localStorage, code), [code]);
   const [token, setToken] = useState(() => drafts.token());
   const [notice, setNotice] = useState(null);
   const [changed, setChanged] = useState(false);
@@ -36,8 +27,7 @@ export function Guest({ code }) {
     setToken(res.token);
   };
   const removed = useCallback(() => {
-    drafts.setToken(null);
-    names.set(null);
+    leaveCata({ drafts, names });
     setNotice(REMOVED);
     setChanged(true);
     setToken(null);
@@ -62,68 +52,45 @@ export function Guest({ code }) {
 function GuestSession({ code, token, drafts, guestName, notice, focusFirst, onJoin, onRemoved }) {
   const { data, error } = usePolling((v) => cataApi.state(code, token, v));
   const [, redraw] = useReducer((n) => n + 1, 0);
-  const [status, setStatus] = useState(null);
-  const timers = useRef({ save: null, retry: null });
-  const sending = useRef(null);
+  const [save, setSave] = useState({ status: null, message: null });
+  const latest = useRef(null);
+  latest.current = data;
   const headingRef = useRef(null);
+  const settle = useRef(null);
 
-  const send = useCallback(
-    async (position) => {
-      if (sending.current !== null) {
-        sending.current = { ...sending.current, again: position };
-        return;
-      }
-      const answers = drafts.get(position);
-      if (answers.missed || !drafts.dirty().includes(position)) return;
-      sending.current = { position };
-      setStatus("saving");
-      let next = "saved";
-      try {
-        await cataApi.save(code, token, position, answers);
-        drafts.markSaved(position, JSON.stringify(answers));
-      } catch (err) {
-        next = null;
-        if (err.code === "locked") {
-          drafts.markMissed(position);
-          redraw();
-        } else if (err.status === 0) {
-          next = "offline";
-          clearTimeout(timers.current.retry);
-          timers.current.retry = setTimeout(() => send(position), RETRY_MS);
-        }
-      }
-      const { again } = sending.current;
-      sending.current = null;
-      if (again !== undefined) return send(again);
-      setStatus(next);
-    },
-    [code, token, drafts],
+  const queue = useMemo(
+    () =>
+      createSaveQueue({
+        drafts,
+        save: (position, answers) => cataApi.save(code, token, position, answers),
+        isOpen: (position) => latest.current?.coffees?.find((c) => c.position === position)?.state === "abierto",
+        onStatus: setSave,
+        onRemoved,
+        onSettled: () => settle.current(),
+      }),
+    [code, token, drafts, onRemoved],
   );
-
-  useEffect(() => {
-    const t = timers.current;
-    return () => {
-      clearTimeout(t.save);
-      clearTimeout(t.retry);
-    };
-  }, []);
+  useEffect(() => queue.stop, [queue]);
 
   useEffect(() => {
     if (error?.status === 401) onRemoved();
   }, [error, onRemoved]);
 
+  settle.current = () => {
+    const state = latest.current;
+    if (!state?.coffees) return;
+    for (const position of reconcile(drafts, state, queue.busy)) queue.send(position);
+    redraw();
+  };
+
   useEffect(() => {
     if (!data?.coffees) return;
     // A new phone for the same guest picks up what the server already has for the open coffee.
     for (const c of data.coffees) {
-      if (c.state === "abierto" && c.answers && !drafts.all()[c.position]) {
-        drafts.set(c.position, c.answers);
-        drafts.markSaved(c.position, JSON.stringify(drafts.get(c.position)));
-      }
+      if (c.state === "abierto" && c.answers && !drafts.all()[c.position]) drafts.adopt(c.position, c.answers);
     }
-    for (const position of reconcile(drafts, data)) send(position);
-    redraw();
-  }, [data, drafts, send]);
+    settle.current();
+  }, [data, drafts]);
 
   const screen = data ? guestScreen(data, Boolean(token)) : null;
   const screenKey = screen && `${screen}:${data.current ?? ""}`;
@@ -137,9 +104,7 @@ function GuestSession({ code, token, drafts, guestName, notice, focusFirst, onJo
   const change = (position, patch) => {
     drafts.set(position, patch);
     redraw();
-    setStatus("saving");
-    clearTimeout(timers.current.save);
-    timers.current.save = setTimeout(() => send(position), SAVE_DELAY_MS);
+    queue.change(position);
   };
 
   const ownFor = (coffee) => (drafts.all()[coffee.position] ? drafts.get(coffee.position) : coffee.answers);
@@ -192,7 +157,8 @@ function GuestSession({ code, token, drafts, guestName, notice, focusFirst, onJo
           total={session.total}
           words={session.words}
           answers={drafts.get(current.position)}
-          status={status}
+          status={save.status}
+          message={save.message}
           onChange={(patch) => change(current.position, patch)}
         />
       );

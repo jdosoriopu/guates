@@ -184,15 +184,26 @@ h2:focus-visible {
 /* Reveal */
 .cata-reveal {
   margin: 0 0 var(--space-6);
-  padding: var(--space-6) var(--space-4);
+  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+/* Everything on the coffee's tone is large text: 24px+ or bold 19px+. */
+.cata-reveal-band {
+  padding: var(--space-6) var(--space-4);
+}
+.cata-reveal-body {
+  padding: var(--space-2) var(--space-4) var(--space-6);
+}
+.cata-reveal-detail {
+  font-weight: 500;
 }
 .cata-reveal p {
   margin: 0 0 var(--space-2);
 }
 .cata-reveal-kicker {
   margin: 0 0 var(--space-4);
-  font: 500 20px/26px var(--font-slab);
+  font: 500 24px/30px var(--font-slab);
   border-radius: var(--radius-sm);
 }
 .cata-reveal-name {
@@ -200,7 +211,8 @@ h2:focus-visible {
   margin-top: var(--space-3);
 }
 .cata-reveal-personality {
-  font-size: 18px;
+  font-size: 24px;
+  line-height: 30px;
 }
 .cata-reveal-part {
   margin-top: var(--space-6);
@@ -269,7 +281,8 @@ h2:focus-visible {
 .cata-own-text {
   font-style: italic;
 }
-.cata-reveal--room {
+.cata-reveal--room .cata-reveal-band,
+.cata-reveal--room .cata-reveal-body {
   padding: var(--space-12);
 }
 .cata-reveal--room .cata-reveal-name {

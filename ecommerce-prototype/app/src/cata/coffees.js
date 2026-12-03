@@ -1,5 +1,8 @@
 import content from "../../generated/cata-content.js";
 
+// The reveal's data sections sit on this pair; the coffee's own tone is only for its header band.
+export const BODY = { ground: "crema-de-papel", ink: "cafe-de-origen" };
+
 export const NEUTRAL = { name: null, personality: null, art: "granos", tone: "crema-de-papel", ink: "cafe-de-origen", artInk: "cafe-de-origen" };
 
 // ink and artInk are the first entry of Guates.textPairs[tone]; tests/cata.test.js checks them against the design system.

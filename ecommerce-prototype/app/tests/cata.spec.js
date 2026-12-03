@@ -115,13 +115,26 @@ test("a phone that was offline at the reveal keeps its notes", async ({ page, br
 });
 
 test("a removed guest is told and can come back", async ({ page, browser }) => {
-  const { id, code } = await openCata(page, "Cata con salida");
+  const { id, code, h } = await openCata(page, "Cata con salida");
   const guest = await joinAs(browser, code, "Ana");
+  await h.abrirCafe(1);
+  await expect(heading(guest)).toHaveText("Café 1 de 2");
+  await guest.getByRole("button", { name: "miel" }).click();
+  await guest.getByLabel("Tus palabras (opcional)").fill("Sabe a panal");
+  await guest.getByRole("button", { name: "Listo" }).click();
+  await expect(guest.getByText("Guardado")).toBeVisible();
+
   const detail = await (await page.request.get(`/api/equipo/catas/${id}`)).json();
   const ana = detail.guests.find((g) => g.name === "Ana");
   expect((await page.request.delete(`/api/equipo/catas/${id}/invitados/${ana.id}`)).status()).toBe(204);
 
   await expect(guest.getByText("Ya no estás en esta cata. Si fue un error, vuelve a entrar con tu nombre.")).toBeVisible();
-  await expect(guest.getByLabel("Tu nombre", { exact: true })).toBeVisible();
+  await guest.getByLabel("Tu nombre", { exact: true }).fill("Beto");
+  await guest.getByRole("button", { name: "Entrar" }).click();
+  await expect(heading(guest)).toHaveText("Café 1 de 2");
+  await expect(guest.locator('[aria-pressed="true"]')).toHaveCount(0);
+  await expect(guest.getByLabel("Tus palabras (opcional)")).toHaveValue("");
+  await expect(guest.getByRole("button", { name: "Listo" })).toBeDisabled();
+  await expect(guest.getByText("Listo. Puedes cambiar tus respuestas")).toHaveCount(0);
   await guest.context().close();
 });

@@ -40,6 +40,9 @@ export function createDrafts({ storage, code }) {
     markSaved(position, sentJson) {
       update(position, (d) => (JSON.stringify({ ...EMPTY, ...d.answers }) === sentJson ? { ...d, dirty: false } : d));
     },
+    adopt(position, answers) {
+      update(position, () => ({ answers: { ...EMPTY, ...answers }, dirty: false }));
+    },
     markMissed(position) {
       update(position, (d) => ({ ...d, dirty: false, missed: true }));
     },

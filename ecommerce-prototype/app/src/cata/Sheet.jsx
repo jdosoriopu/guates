@@ -8,9 +8,9 @@ const SCALES = [
   { key: "body", label: "Cuerpo", hint: "Qué tan pesado se siente en la boca: como agua o como leche.", low: "ligero", high: "denso" },
 ];
 
-const STATUS = { saving: "Guardando…", saved: "Guardado", offline: "Sin conexión, lo guardamos en tu teléfono" };
+const STATUS = { saving: "Guardando…", saved: "Guardado" };
 
-export const Sheet = forwardRef(function Sheet({ position, total, words, answers, status, onChange }, headingRef) {
+export const Sheet = forwardRef(function Sheet({ position, total, words, answers, status, message, onChange }, headingRef) {
   const toggle = (word) =>
     onChange({ words: answers.words.includes(word) ? answers.words.filter((w) => w !== word) : [...answers.words, word] });
 
@@ -63,7 +63,7 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
       </section>
 
       <p className="cata-status" role="status">
-        {STATUS[status] ?? ""}
+        {message ?? STATUS[status] ?? ""}
       </p>
       {answers.done ? (
         <p className="cata-notice">Listo. Puedes cambiar tus respuestas hasta que revelemos el café.</p>
