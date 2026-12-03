@@ -3,6 +3,14 @@ export const EMPTY = { words: [], sweetness: null, acidity: null, body: null, li
 export const hasContent = (a) =>
   a.words.length > 0 || [a.sweetness, a.acidity, a.body, a.liking].some((v) => v != null) || a.text.trim() !== "";
 
+const sorted = (words) => [...new Set(words)].sort();
+
+// What the group picture and the guest's own view are made of; "Listo" and stray spaces change neither.
+export const sameAnswers = (a, b) =>
+  JSON.stringify(sorted(a.words ?? [])) === JSON.stringify(sorted(b.words ?? [])) &&
+  ["sweetness", "acidity", "body", "liking"].every((k) => (a[k] ?? null) === (b[k] ?? null)) &&
+  (a.text ?? "").trim() === (b.text ?? "").trim();
+
 // Every call re-reads storage, so two tabs on the same code each write their own coffee without clobbering the other's.
 export function createDrafts({ storage, code }) {
   const key = `guates.cata.${code}`;
@@ -32,7 +40,10 @@ export function createDrafts({ storage, code }) {
     get(position) {
       const d = read().drafts[position];
       if (!d) return { ...EMPTY };
-      return d.missed ? { ...EMPTY, ...d.answers, missed: true } : { ...EMPTY, ...d.answers };
+      const answers = { ...EMPTY, ...d.answers };
+      if (d.missed) answers.missed = true;
+      if (d.counted) answers.counted = d.counted;
+      return answers;
     },
     set(position, patch) {
       update(position, (d) => ({ answers: { ...EMPTY, ...d.answers, ...patch }, dirty: true }));
@@ -44,7 +55,15 @@ export function createDrafts({ storage, code }) {
       update(position, () => ({ answers: { ...EMPTY, ...answers }, dirty: false }));
     },
     markMissed(position) {
-      update(position, (d) => ({ ...d, dirty: false, missed: true }));
+      update(position, (d) => ({ answers: d.answers, dirty: false, missed: true }));
+    },
+    // The coffee closed with exactly these answers on the server.
+    markCounted(position) {
+      update(position, (d) => ({ answers: d.answers, dirty: false }));
+    },
+    // The coffee closed with an older version on the server: the phone keeps the guest's latest beside what counted.
+    markPartly(position, counted) {
+      update(position, (d) => ({ answers: d.answers, dirty: false, counted: { ...EMPTY, ...counted } }));
     },
     dirty: () =>
       Object.entries(read().drafts)

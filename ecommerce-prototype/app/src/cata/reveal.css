@@ -52,6 +52,14 @@
   font: 600 36px/40px var(--font-slab);
   margin-top: var(--space-3);
 }
+/* A name typed without spaces still has to stay inside its column. */
+.cata-reveal-name,
+.cata-reveal-detail {
+  overflow-wrap: anywhere;
+}
+.cata-reveal-process {
+  font-size: 15px;
+}
 .cata-reveal-personality {
   font-size: 24px;
   line-height: 30px;

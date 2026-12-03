@@ -3,6 +3,7 @@ const BACKOFF_MS = [1000, 2000, 4000, 8000, 15000];
 
 const MESSAGES = {
   offline: "Sin conexión, lo guardamos en tu teléfono",
+  offlineUnkept: "Sin conexión. Deja esta página abierta para no perder tus respuestas.",
   retrying: "No pudimos guardar todavía. Lo intentamos de nuevo en un momento.",
   error: "No pudimos guardar tus respuestas. Revísalas e intenta de nuevo.",
 };
@@ -14,8 +15,9 @@ const transient = (err) => err?.status === 0 || err?.status === 429 || err?.stat
 
 // One save at a time; a send asked for during a save runs after it. The draft is never dropped here:
 // transient failures retry with backoff while the coffee is open, other refusals wait for a new edit.
-export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onSettled = () => {}, setTimer = setTimeout, clearTimer = clearTimeout }) {
+export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onSettled = () => {}, persistent = () => true, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let inFlight = null;
+  let request = null;
   const queued = new Set();
   const refused = new Map();
   const locked = new Set();
@@ -68,12 +70,13 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
     const json = JSON.stringify(answers);
     publish(SAVING);
     let removed = false;
+    request = new AbortController();
     try {
-      await save(position, answers);
+      await save(position, answers, { signal: request.signal });
       drafts.markSaved(position, json);
       attempt = 0;
     } catch (err) {
-      removed = failure(position, err, json);
+      if (!stopped) removed = failure(position, err, json);
     }
     inFlight = null;
     if (stopped || removed) return;
@@ -101,9 +104,9 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
         send(position, { now: true });
       }, delay);
       const kind = err.status === 0 ? "offline" : "retrying";
-      retryStatus = { status: kind, message: MESSAGES[kind] };
-    } else if (err?.code === "locked") {
-      // A revealed coffee is settled by reconcile from the server's state.
+      retryStatus = { status: kind, message: kind === "offline" && !persistent() ? MESSAGES.offlineUnkept : MESSAGES[kind] };
+    } else if (err?.code === "locked" || err?.code === "finished") {
+      // A revealed coffee, or one left open when the cata ended, is settled by reconcile from the server's state.
       locked.add(position);
     } else {
       refused.set(position, { json, message: err?.message || MESSAGES.error });
@@ -134,6 +137,7 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
 
   function stop() {
     stopped = true;
+    request?.abort();
     cancel("debounce");
     cancel("retry");
   }

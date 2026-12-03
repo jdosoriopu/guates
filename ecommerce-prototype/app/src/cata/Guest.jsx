@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { cataApi } from "./api.js";
 import { createDrafts } from "./drafts.js";
-import { guestScreen, leaveCata, nameStore, reconcile } from "./guest-logic.js";
+import { coffeeOpen, guestScreen, leaveCata, nameStore, reconcile } from "./guest-logic.js";
+import { safeStorage } from "./storage.js";
 import { createSaveQueue } from "./save-queue.js";
 import { usePolling } from "./usePolling.js";
 import { Join } from "./Join.jsx";
@@ -10,10 +11,12 @@ import { RevealCard } from "./RevealCard.jsx";
 import { Summary } from "./Summary.jsx";
 
 const REMOVED = "Ya no estás en esta cata. Si fue un error, vuelve a entrar con tu nombre.";
+const OFFLINE = "Sin conexión, seguimos intentando.";
 
 export function Guest({ code }) {
-  const drafts = useMemo(() => createDrafts({ storage: window.localStorage, code }), [code]);
-  const names = useMemo(() => nameStore(window.localStorage, code), [code]);
+  const storage = useMemo(() => safeStorage(() => window.localStorage), []);
+  const drafts = useMemo(() => createDrafts({ storage, code }), [storage, code]);
+  const names = useMemo(() => nameStore(storage, code), [storage, code]);
   const [token, setToken] = useState(() => drafts.token());
   const [notice, setNotice] = useState(null);
   const [changed, setChanged] = useState(false);
@@ -40,6 +43,7 @@ export function Guest({ code }) {
       code={code}
       token={token}
       drafts={drafts}
+      persistent={storage.persistent}
       guestName={names.get()}
       notice={notice}
       focusFirst={changed}
@@ -49,8 +53,8 @@ export function Guest({ code }) {
   );
 }
 
-function GuestSession({ code, token, drafts, guestName, notice, focusFirst, onJoin, onRemoved }) {
-  const { data, error } = usePolling((v) => cataApi.state(code, token, v));
+function GuestSession({ code, token, drafts, persistent, guestName, notice, focusFirst, onJoin, onRemoved }) {
+  const { data, error, offline } = usePolling((v, opts) => cataApi.state(code, token, v, opts));
   const [, redraw] = useReducer((n) => n + 1, 0);
   const [save, setSave] = useState({ status: null, message: null });
   const latest = useRef(null);
@@ -62,13 +66,14 @@ function GuestSession({ code, token, drafts, guestName, notice, focusFirst, onJo
     () =>
       createSaveQueue({
         drafts,
-        save: (position, answers) => cataApi.save(code, token, position, answers),
-        isOpen: (position) => latest.current?.coffees?.find((c) => c.position === position)?.state === "abierto",
+        save: (position, answers, opts) => cataApi.save(code, token, position, answers, opts),
+        isOpen: (position) => coffeeOpen(latest.current, position),
+        persistent,
         onStatus: setSave,
         onRemoved,
         onSettled: () => settle.current(),
       }),
-    [code, token, drafts, onRemoved],
+    [code, token, drafts, persistent, onRemoved],
   );
   useEffect(() => queue.stop, [queue]);
 
@@ -116,59 +121,79 @@ function GuestSession({ code, token, drafts, guestName, notice, focusFirst, onJo
       </h1>
     );
   }
-  if (!data) return <p role="status">Preparando tu cata…</p>;
-
-  const { session } = data;
-  const current = data.coffees?.find((c) => c.position === data.current);
-
-  switch (screen) {
-    case "join":
-      return <Join ref={headingRef} name={session.name} notice={notice} onJoin={onJoin} />;
-    case "not_started":
-    case "over":
-      return (
-        <section>
-          <h1 ref={headingRef} tabIndex={-1} className="cata-h1">
-            {session.name}
-          </h1>
-          <p>
-            {screen === "over"
-              ? "Esta cata ya terminó."
-              : "Esta cata todavía no empieza. Deja esta página abierta: entras apenas la abramos."}
-          </p>
-        </section>
-      );
-    case "waiting":
-      return (
-        <section>
-          <p className="cata-hint">{session.name}</p>
-          <h1 ref={headingRef} tabIndex={-1} className="cata-h1">
-            {guestName ? `Ya estás dentro, ${guestName}.` : "Ya estás dentro."}
-          </h1>
-          <p>En un momento abrimos el primer café.</p>
-        </section>
-      );
-    case "sheet":
-      return (
-        <Sheet
-          key={current.position}
-          ref={headingRef}
-          position={current.position}
-          total={session.total}
-          words={session.words}
-          answers={drafts.get(current.position)}
-          status={save.status}
-          message={save.message}
-          onChange={(patch) => change(current.position, patch)}
-        />
-      );
-    case "reveal":
-      return (
-        <RevealCard ref={headingRef} level={1} position={current.position} identity={current.identity} group={current.group} own={ownFor(current)}>
-          <p className="cata-reveal-part">En un momento seguimos con el siguiente café.</p>
-        </RevealCard>
-      );
-    default:
-      return <Summary ref={headingRef} name={session.name} coffees={data.coffees} ownFor={ownFor} />;
+  const trouble = offline && (
+    <p role="status" className="cata-notice">
+      {OFFLINE}
+    </p>
+  );
+  if (!data) {
+    return (
+      <>
+        <p role="status">Preparando tu cata…</p>
+        {trouble}
+      </>
+    );
   }
+  const view = () => {
+    const { session } = data;
+    const current = data.coffees?.find((c) => c.position === data.current);
+
+    switch (screen) {
+      case "join":
+        return <Join ref={headingRef} name={session.name} notice={notice} onJoin={onJoin} />;
+      case "not_started":
+      case "over":
+        return (
+          <section>
+            <h1 ref={headingRef} tabIndex={-1} className="cata-h1">
+              {session.name}
+            </h1>
+            <p>
+              {screen === "over"
+                ? "Esta cata ya terminó."
+                : "Esta cata todavía no empieza. Deja esta página abierta: entras apenas la abramos."}
+            </p>
+          </section>
+        );
+      case "waiting":
+        return (
+          <section>
+            <p className="cata-hint">{session.name}</p>
+            <h1 ref={headingRef} tabIndex={-1} className="cata-h1">
+              {guestName ? `Ya estás dentro, ${guestName}.` : "Ya estás dentro."}
+            </h1>
+            <p>En un momento abrimos el primer café.</p>
+          </section>
+        );
+      case "sheet":
+        return (
+          <Sheet
+            key={current.position}
+            ref={headingRef}
+            position={current.position}
+            total={session.total}
+            words={session.words}
+            answers={drafts.get(current.position)}
+            status={save.status}
+            message={save.message}
+            onChange={(patch) => change(current.position, patch)}
+          />
+        );
+      case "reveal":
+        return (
+          <RevealCard ref={headingRef} level={1} position={current.position} identity={current.identity} group={current.group} own={ownFor(current)}>
+            <p className="cata-reveal-part">En un momento seguimos con el siguiente café.</p>
+          </RevealCard>
+        );
+      default:
+        return <Summary ref={headingRef} name={session.name} coffees={data.coffees} ownFor={ownFor} />;
+    }
+  };
+
+  return (
+    <>
+      {trouble}
+      {view()}
+    </>
+  );
 }

@@ -2,12 +2,23 @@ import { ApiError } from "./api.js";
 
 const isFatal = (err) => err instanceof ApiError && (err.status === 401 || err.status === 404);
 
+const TROUBLE_AFTER = 3;
+
 // Polls only while the tab is visible: hiding clears the pending timer, showing polls at once. 401/404 stop it for good.
-export function createPoller({ fetcher, intervalMs, onData, onFatal, doc = document, setTimer = setTimeout, clearTimer = clearTimeout }) {
+// onTrouble(true) after a few failed polls in a row, onTrouble(false) on the next one that is answered.
+export function createPoller({ fetcher, intervalMs, onData, onFatal, onTrouble = () => {}, doc = document, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let running = false;
   let timer = null;
-  let inFlight = false;
+  let inFlight = null;
   let version;
+  let failures = 0;
+  let troubled = false;
+
+  const trouble = (flag) => {
+    if (flag === troubled) return;
+    troubled = flag;
+    onTrouble(flag);
+  };
 
   const visible = () => doc.visibilityState === "visible";
   const cancel = () => {
@@ -21,15 +32,18 @@ export function createPoller({ fetcher, intervalMs, onData, onFatal, doc = docum
   const stop = () => {
     running = false;
     cancel();
+    inFlight?.abort();
     doc.removeEventListener("visibilitychange", onVisibility);
   };
 
   async function tick() {
     timer = null;
     if (!running || inFlight || !visible()) return;
-    inFlight = true;
+    inFlight = new AbortController();
     try {
-      const next = await fetcher(version);
+      const next = await fetcher(version, { signal: inFlight.signal });
+      failures = 0;
+      if (running) trouble(false);
       if (running && next !== null) {
         version = next.version;
         onData(next);
@@ -38,9 +52,11 @@ export function createPoller({ fetcher, intervalMs, onData, onFatal, doc = docum
       if (running && isFatal(err)) {
         stop();
         onFatal(err);
+      } else if (running && ++failures >= TROUBLE_AFTER) {
+        trouble(true);
       }
     } finally {
-      inFlight = false;
+      inFlight = null;
     }
     schedule();
   }

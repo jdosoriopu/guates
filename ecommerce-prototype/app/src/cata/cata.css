@@ -256,6 +256,18 @@ h2:focus-visible {
   justify-content: center;
   text-align: center;
 }
+/* Pinned to the corner so it never moves or pushes what the room is reading. */
+.cata-room-offline {
+  position: fixed;
+  left: var(--space-4);
+  bottom: var(--space-4);
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--luz-de-manana);
+  color: var(--cafe-de-origen);
+  font: 500 clamp(16px, 1.4vw, 24px) / 1.3 var(--font-sans);
+}
 .cata-room--over .cata-room-logo {
   margin: 0 0 var(--space-4);
 }

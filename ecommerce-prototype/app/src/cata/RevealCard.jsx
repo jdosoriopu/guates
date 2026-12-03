@@ -1,8 +1,9 @@
 import React, { forwardRef, useId } from "react";
 import { BODY, coffeeLook } from "./coffees.js";
 import { hasContent } from "./drafts.js";
-import { decimal } from "./guest-logic.js";
+import { decimal, ownNote, sharedWith } from "./guest-logic.js";
 import { Illustration } from "./Illustration.jsx";
+import { processLine, processNote } from "./process.js";
 import { topWords } from "./top-words.js";
 import "./reveal.css";
 
@@ -64,15 +65,15 @@ function Group({ group, level, size }) {
 }
 
 function Own({ own, group, level }) {
-  if (!own || !hasContent(own)) {
+  if (!own || !(hasContent(own) || own.counted)) {
     return (
       <Region level={level} title="Lo que encontraste tú">
-        <p>No alcanzaste a probarlo</p>
+        <p>No alcanzaste a probarlo.</p>
       </Region>
     );
   }
-  // The group's counts include this guest's own answers unless they missed the reveal.
-  const shared = (word) => (group?.words.find((w) => w.word === word)?.count ?? 0) > (own.missed ? 0 : 1);
+  const shared = sharedWith(own, group);
+  const note = ownNote(own);
   return (
     <Region level={level} title="Lo que encontraste tú">
       {own.words.length > 0 && (
@@ -100,7 +101,7 @@ function Own({ own, group, level }) {
         )}
       </dl>
       {own.text.trim() && <p className="cata-own-text">{own.text}</p>}
-      {own.missed && <p className="cata-own-note">No alcanzó a entrar en el resultado del grupo</p>}
+      {note && <p className="cata-own-note">{note}</p>}
     </Region>
   );
 }
@@ -109,8 +110,9 @@ export const RevealCard = forwardRef(function RevealCard({ position, identity, g
   const headingId = useId();
   const look = coffeeLook(identity.contentKey);
   const branded = look.name != null;
-  const process = identity.process ? `proceso ${identity.process.toLowerCase()}` : null;
-  const detail = [branded ? identity.name : null, process].filter(Boolean).join(" · ");
+  const detail = [branded ? identity.name : null, processLine(identity.process)].filter(Boolean).join(" · ");
+  // The room screen has no line to spare; every phone shows the explanation at the same moment.
+  const explained = size === "room" ? null : processNote(identity.process);
   const Heading = `h${level}`;
 
   return (
@@ -125,6 +127,7 @@ export const RevealCard = forwardRef(function RevealCard({ position, identity, g
       </div>
       <div className="cata-reveal-body" style={{ background: `var(--${BODY.ground})`, color: `var(--${BODY.ink})` }}>
         {detail && <p className="cata-reveal-detail">{detail}</p>}
+        {explained && <p className="cata-reveal-process">{explained}</p>}
         {group && <Group group={group} level={level} size={size} />}
         {identity.guatesNotes && (
           <Region level={level} title="Lo que encuentra Guates">

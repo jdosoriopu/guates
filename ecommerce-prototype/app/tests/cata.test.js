@@ -4,10 +4,14 @@ import { readdirSync } from "node:fs";
 import content from "../generated/cata-content.js";
 import { coffeeLook, NEUTRAL, BODY } from "../src/cata/coffees.js";
 import { createDrafts, EMPTY, hasContent } from "../src/cata/drafts.js";
+import { safeStorage } from "../src/cata/storage.js";
+import { timing } from "../src/cata/deadline.js";
+import { processLine, processNote } from "../src/cata/process.js";
+import { api as hostApi } from "../src/equipo/api.js";
 import { roomLink, routeFor } from "../src/cata/routes.js";
 import { createPoller } from "../src/cata/poller.js";
 import { ApiError, cataApi } from "../src/cata/api.js";
-import { guestScreen, reconcile, leaveCata, nameStore } from "../src/cata/guest-logic.js";
+import { coffeeOpen, guestScreen, ownNote, reconcile, leaveCata, nameStore, sharedWith } from "../src/cata/guest-logic.js";
 import { createSaveQueue } from "../src/cata/save-queue.js";
 import { roomScreen, roomKey, peopleInside, readyCount } from "../src/cata/room-logic.js";
 import { topWords } from "../src/cata/top-words.js";
@@ -303,25 +307,398 @@ test("reconcile flags drafts that missed the reveal", () => {
   assert.equal(drafts.get(2).missed, undefined);
 });
 
-test("reconcile trusts the server for a revealed coffee", () => {
-  const revealed = (answers) => ({ session: { status: "abierta" }, coffees: [{ position: 1, state: "revelado", answers }] });
+const revealedWith = (answers) => ({ session: { status: "abierta" }, coffees: [{ position: 1, state: "revelado", answers }] });
+
+test("a reveal never erases what the guest wrote after their last save", () => {
+  const server = { ...EMPTY, words: ["miel"], sweetness: 2, text: "Primera nota", done: true };
+  const drafts = createDrafts({ storage: fakeStorage(), code: "ABC234" });
+  drafts.adopt(1, server);
+  drafts.set(1, { words: ["miel", "panela"], sweetness: 4, text: "Nueva nota sin señal" });
+
+  assert.deepEqual(reconcile(drafts, revealedWith(server)), []);
+  const own = drafts.get(1);
+  assert.deepEqual(own.words, ["miel", "panela"]);
+  assert.equal(own.sweetness, 4);
+  assert.equal(own.text, "Nueva nota sin señal");
+  assert.deepEqual(own.counted, server);
+  assert.equal(own.missed, undefined);
+  assert.deepEqual(drafts.dirty(), []);
+  assert.equal(ownNote(own), "Tus últimos cambios no alcanzaron a entrar en el resultado del grupo.");
+
+  // The marks come from the copy that counted: miel is in the group's 2 with this guest, panela's 1 is someone else.
+  const group = { people: 2, words: [{ word: "miel", count: 2 }, { word: "panela", count: 1 }] };
+  const shared = sharedWith(own, group);
+  assert.equal(shared("miel"), true);
+  assert.equal(shared("panela"), true);
+  const alone = sharedWith(own, { people: 1, words: [{ word: "miel", count: 1 }] });
+  assert.equal(alone("miel"), false);
+  assert.equal(alone("panela"), false);
+
+  // A reload or a later poll changes nothing.
+  const again = createDrafts({ storage: fakeStorage(), code: "ABC234" });
+  again.adopt(1, server);
+  again.set(1, { text: "Otra" });
+  reconcile(again, revealedWith(server));
+  reconcile(again, revealedWith(server));
+  assert.equal(again.get(1).text, "Otra");
+  assert.deepEqual(again.get(1).counted, server);
+});
+
+test("a draft that matches what the server counted is simply clean, whatever the order or the spaces", () => {
+  const server = { ...EMPTY, words: ["miel", "panela"], liking: 4, text: "Rico" };
+  const drafts = createDrafts({ storage: fakeStorage(), code: "ABC234" });
+  drafts.set(1, { words: ["panela", "miel"], liking: 4, text: "Rico  ", done: true });
+  reconcile(drafts, revealedWith(server));
+  const own = drafts.get(1);
+  assert.equal(own.counted, undefined);
+  assert.equal(own.missed, undefined);
+  assert.deepEqual(drafts.dirty(), []);
+  assert.equal(ownNote(own), null);
+  assert.equal(sharedWith(own, { people: 2, words: [{ word: "miel", count: 2 }, { word: "panela", count: 1 }] })("miel"), true);
+  assert.equal(sharedWith(own, { people: 2, words: [{ word: "miel", count: 2 }, { word: "panela", count: 1 }] })("panela"), false);
+});
+
+test("a draft the server never got is kept and marked as missed; a counted guest is never told so", () => {
   const server = { ...EMPTY, words: ["miel"], liking: 4 };
-
-  const newer = createDrafts({ storage: fakeStorage(), code: "ABC234" });
-  newer.set(1, { words: ["miel", "chocolate"], liking: 4 });
-  assert.deepEqual(reconcile(newer, revealed(server)), []);
-  assert.deepEqual(newer.get(1), server);
-  assert.deepEqual(newer.dirty(), []);
-
   const lost = createDrafts({ storage: fakeStorage(), code: "ABC234" });
   lost.set(1, { words: ["miel"] });
-  reconcile(lost, revealed(null));
+  reconcile(lost, revealedWith(null));
   assert.equal(lost.get(1).missed, true);
   assert.deepEqual(lost.get(1).words, ["miel"]);
+  assert.equal(ownNote(lost.get(1)), "No alcanzó a entrar en el resultado del grupo.");
+  assert.equal(sharedWith(lost.get(1), { people: 1, words: [{ word: "miel", count: 1 }] })("miel"), true);
 
-  // A missed draft is corrected once the server shows it did count.
-  reconcile(lost, revealed(server));
-  assert.deepEqual(lost.get(1), server);
+  // The server shows it did count after all: no longer missed, and the phone's own version stays.
+  reconcile(lost, revealedWith(server));
+  assert.equal(lost.get(1).missed, undefined);
+  assert.deepEqual(lost.get(1).words, ["miel"]);
+  assert.deepEqual(lost.get(1).counted, server);
+
+  const same = createDrafts({ storage: fakeStorage(), code: "ABC234" });
+  same.set(1, { words: ["miel"], liking: 4 });
+  same.markMissed(1);
+  reconcile(same, revealedWith(server));
+  assert.equal(same.get(1).missed, undefined);
+  assert.equal(same.get(1).counted, undefined);
+});
+
+test("a save the server took but whose answer never arrived counts once the reveal shows it", async () => {
+  const lostReply = deferred();
+  const q = queueFor({ save: () => lostReply.promise });
+  q.drafts.set(1, { words: ["miel"], text: "Dulce" });
+  q.queue.send(1);
+  const state = revealedWith({ ...EMPTY, words: ["miel"], text: "Dulce" });
+  reconcile(q.drafts, state, q.queue.busy);
+  assert.deepEqual(q.drafts.dirty(), [1], "undecided while the save is in flight");
+  lostReply.reject(new ApiError(0, "network", "x"));
+  await settle();
+  reconcile(q.drafts, state, q.queue.busy);
+  const own = q.drafts.get(1);
+  assert.equal(own.missed, undefined);
+  assert.equal(own.counted, undefined);
+  assert.deepEqual(q.drafts.dirty(), []);
+});
+
+test("a finished cata sends nothing more and leaves an unrevealed coffee's notes alone", () => {
+  const drafts = createDrafts({ storage: fakeStorage(), code: "ABC234" });
+  drafts.set(1, { words: ["miel"] });
+  drafts.set(2, { liking: 4 });
+  const state = { session: { status: "terminada" }, coffees: [{ position: 1, state: "revelado", answers: null }, { position: 2, state: "abierto", answers: null }] };
+  assert.deepEqual(reconcile(drafts, state), []);
+  assert.equal(drafts.get(1).missed, true);
+  assert.deepEqual(drafts.get(2), { ...EMPTY, liking: 4 });
+  assert.equal(coffeeOpen(state, 2), false);
+  assert.equal(coffeeOpen({ ...state, session: { status: "abierta" } }, 2), true);
+  assert.equal(coffeeOpen({ ...state, session: { status: "abierta" } }, 1), false);
+  assert.equal(coffeeOpen(null, 1), false);
+});
+
+test("a save refused because the cata ended is not retried and shows no error", async () => {
+  let n = 0;
+  const q = queueFor({ save: async () => (n++, Promise.reject(new ApiError(409, "finished", "Esta cata ya terminó."))) });
+  q.drafts.set(1, { liking: 3 });
+  q.queue.send(1);
+  await settle();
+  q.queue.send(1);
+  await settle();
+  assert.equal(n, 1);
+  assert.equal(q.timers.pending().length, 0);
+  assert.equal(q.statuses.at(-1).status, null);
+});
+
+const brokenStores = {
+  denied: () => {
+    throw new DOMException("denied", "SecurityError");
+  },
+  unreadable: () => ({
+    getItem: () => {
+      throw new Error("no read");
+    },
+    setItem: () => {
+      throw new Error("no write");
+    },
+    removeItem: () => {
+      throw new Error("no remove");
+    },
+  }),
+};
+
+test("storage: a blocked or unreadable store falls back to memory for the life of the page", () => {
+  for (const [name, getStore] of Object.entries(brokenStores)) {
+    const storage = safeStorage(getStore);
+    assert.equal(storage.getItem("a"), null, name);
+    storage.setItem("a", "1");
+    assert.equal(storage.getItem("a"), "1", name);
+    storage.removeItem("a");
+    assert.equal(storage.getItem("a"), null, name);
+    assert.equal(storage.persistent(), false, name);
+  }
+  const fine = safeStorage(fakeStorage);
+  fine.setItem("a", "1");
+  assert.equal(fine.getItem("a"), "1");
+  assert.equal(fine.persistent(), true);
+});
+
+test("storage: a full store keeps the newer value in memory and forgets what is removed", () => {
+  const real = fakeStorage();
+  real.setItem("a", "viejo");
+  let full = false;
+  const storage = safeStorage(() => ({
+    getItem: real.getItem,
+    setItem: (k, v) => {
+      if (full) throw new DOMException("full", "QuotaExceededError");
+      real.setItem(k, v);
+    },
+    removeItem: () => {
+      throw new Error("no remove");
+    },
+  }));
+  assert.equal(storage.getItem("a"), "viejo");
+  assert.equal(storage.persistent(), true);
+  full = true;
+  storage.setItem("a", "nuevo");
+  assert.equal(storage.getItem("a"), "nuevo");
+  assert.equal(storage.persistent(), false);
+  storage.removeItem("a");
+  assert.equal(storage.getItem("a"), null, "the stale stored copy must not come back");
+  full = false;
+  storage.setItem("a", "otro");
+  assert.equal(storage.getItem("a"), "otro");
+  assert.equal(real.getItem("a"), "otro");
+  assert.equal(storage.persistent(), true);
+});
+
+test("a join whose token cannot be stored still works, and so do drafts, names and leaving", () => {
+  for (const getStore of Object.values(brokenStores)) {
+    const storage = safeStorage(getStore);
+    const drafts = createDrafts({ storage, code: "ABC234" });
+    const names = nameStore(storage, "ABC234");
+    assert.equal(drafts.token(), null);
+    assert.equal(names.get(), null);
+    drafts.setToken("t1");
+    names.set("Ana");
+    drafts.set(1, { words: ["miel"] });
+    assert.equal(drafts.token(), "t1");
+    assert.equal(names.get(), "Ana");
+    assert.deepEqual(drafts.dirty(), [1]);
+    assert.equal(roomKey({ storage, code: "ABC234", fromUrl: "KEY" }), "KEY");
+    assert.equal(roomKey({ storage, code: "ABC234", fromUrl: "" }), "KEY");
+    leaveCata({ drafts, names });
+    assert.equal(drafts.token(), null);
+    assert.equal(names.get(), null);
+  }
+});
+
+test("the offline line only promises the phone keeps the answers when it really can", async () => {
+  for (const [persistent, line] of [
+    [true, "Sin conexión, lo guardamos en tu teléfono"],
+    [false, "Sin conexión. Deja esta página abierta para no perder tus respuestas."],
+  ]) {
+    const q = queueFor({ persistent: () => persistent, save: async () => Promise.reject(new ApiError(0, "network", "x")) });
+    q.drafts.set(1, { liking: 3 });
+    q.queue.send(1);
+    await settle();
+    assert.deepEqual(q.statuses.at(-1), { status: "offline", message: line });
+  }
+});
+
+const never = () => new Promise(() => {});
+
+async function withStalledFetch(fetchImpl, fn) {
+  const original = globalThis.fetch;
+  const before = timing.requestMs;
+  globalThis.fetch = fetchImpl;
+  timing.requestMs = 20;
+  try {
+    await fn();
+  } finally {
+    globalThis.fetch = original;
+    timing.requestMs = before;
+  }
+}
+
+test("api: a request that stalls, or whose body never arrives, ends as a network error and is aborted", async () => {
+  const signals = [];
+  await withStalledFetch((url, init) => (signals.push(init.signal), never()), async () => {
+    await assert.rejects(cataApi.state("ABC234", "t", 3), (e) => e instanceof ApiError && e.status === 0);
+    assert.equal(signals[0].aborted, true);
+    await assert.rejects(hostApi.pollCata(7, 3), (e) => e.status === 0);
+    assert.equal(signals[1].aborted, true);
+  });
+  await withStalledFetch(async () => ({ ok: true, status: 200, json: never }), async () => {
+    await assert.rejects(cataApi.save("ABC234", "t", 1, {}), (e) => e instanceof ApiError && e.status === 0);
+  });
+});
+
+test("api: stopping aborts the request in flight", async () => {
+  const signals = [];
+  const stop = new AbortController();
+  await withStalledFetch((url, init) => (signals.push(init.signal), never()), async () => {
+    timing.requestMs = 60_000;
+    const pending = cataApi.state("ABC234", "t", 3, { signal: stop.signal });
+    stop.abort();
+    await assert.rejects(pending, (e) => e.status === 0);
+    assert.equal(signals[0].aborted, true);
+  });
+});
+
+test("a stalled poll recovers on the next tick, and stopping aborts the one in flight", async () => {
+  const env = fakeEnv();
+  const seen = [];
+  const signals = [];
+  let n = 0;
+  await withStalledFetch(
+    (url, init) => (signals.push(init.signal), ++n === 1 ? never() : Promise.resolve({ ok: true, status: 200, json: async () => ({ version: n }) })),
+    async () => {
+      const poller = createPoller({ fetcher: (v, opts) => cataApi.state("ABC234", "t", v, opts), intervalMs: 2000, onData: (d) => seen.push(d.version), onFatal() {}, ...env });
+      poller.start();
+      await new Promise((r) => setTimeout(r, 60));
+      assert.deepEqual(seen, []);
+      assert.equal(env.timers.size, 1, "the stalled poll was given up and the next one is scheduled");
+      await env.expire();
+      assert.deepEqual(seen, [2]);
+
+      timing.requestMs = 60_000;
+      n = 0;
+      await env.expire();
+      assert.equal(signals.at(-1).aborted, false);
+      poller.stop();
+      assert.equal(signals.at(-1).aborted, true);
+    },
+  );
+});
+
+test("after three failed polls in a row the poller says so, and takes it back on the next answer", async () => {
+  const env = fakeEnv();
+  const trouble = [];
+  const answers = ["fail", "fail", "ok", "fail", "fail", "fail", "fail", "unchanged"];
+  const poller = createPoller({
+    fetcher: async () => {
+      const next = answers.shift();
+      if (next === "fail") throw new ApiError(0, "network", "x");
+      return next === "ok" ? { version: 1 } : null;
+    },
+    intervalMs: 2000,
+    onData() {},
+    onFatal() {},
+    onTrouble: (flag) => trouble.push(flag),
+    ...env,
+  });
+  poller.start();
+  await flush();
+  for (let i = 0; i < 4; i++) await env.expire();
+  assert.deepEqual(trouble, []);
+  await env.expire();
+  assert.deepEqual(trouble, [true]);
+  await env.expire();
+  assert.deepEqual(trouble, [true]);
+  await env.expire();
+  assert.deepEqual(trouble, [true, false]);
+  poller.stop();
+});
+
+test("a stalled save is retried, and the next coffee is not held back by it", async () => {
+  const calls = [];
+  let open = 1;
+  await withStalledFetch(
+    (url) => (calls.push(url), calls.length === 1 ? never() : Promise.resolve({ ok: true, status: 200, json: async () => ({ savedAt: "x" }) })),
+    async () => {
+      const q = queueFor({ open: (p) => p === open, save: (p, a, opts) => cataApi.save("ABC234", "t", p, a, opts) });
+      q.drafts.set(1, { words: ["miel"] });
+      q.queue.send(1);
+      assert.equal(q.statuses.at(-1).status, "saving");
+      await new Promise((r) => setTimeout(r, 60));
+      assert.equal(q.statuses.at(-1).status, "offline");
+      assert.equal(q.timers.pending().length, 1, "a retry is waiting");
+
+      // The host reveals coffee 1 and opens coffee 2 while that save never got through.
+      open = 2;
+      const state = { session: { status: "abierta" }, coffees: [{ position: 1, state: "revelado", answers: null }, { position: 2, state: "abierto", answers: null }] };
+      assert.deepEqual(reconcile(q.drafts, state, q.queue.busy), []);
+      assert.equal(q.drafts.get(1).missed, true);
+      q.drafts.set(2, { liking: 5 });
+      q.queue.change(2);
+      q.timers.pending().find((t) => t.ms === 600).fn();
+      await settle();
+      assert.deepEqual(calls, ["/api/cata/ABC234/answers/1", "/api/cata/ABC234/answers/2"]);
+      assert.deepEqual(q.drafts.dirty(), []);
+      assert.deepEqual(q.drafts.get(1).words, ["miel"]);
+      assert.equal(q.statuses.at(-1).status, "saved");
+    },
+  );
+});
+
+test("a stalled save for an open coffee goes out again when its retry fires", async () => {
+  let n = 0;
+  await withStalledFetch(
+    () => (++n === 1 ? never() : Promise.resolve({ ok: true, status: 200, json: async () => ({ savedAt: "x" }) })),
+    async () => {
+      const q = queueFor({ save: (p, a, opts) => cataApi.save("ABC234", "t", p, a, opts) });
+      q.drafts.set(1, { words: ["miel"] });
+      q.queue.send(1);
+      await new Promise((r) => setTimeout(r, 60));
+      await q.timers.fire();
+      assert.equal(n, 2);
+      assert.deepEqual(q.drafts.dirty(), []);
+      assert.equal(q.statuses.at(-1).status, "saved");
+    },
+  );
+});
+
+test("stopping the queue aborts the save in flight and schedules nothing", async () => {
+  const signals = [];
+  await withStalledFetch((url, init) => (signals.push(init.signal), never()), async () => {
+    timing.requestMs = 60_000;
+    const q = queueFor({ save: (p, a, opts) => cataApi.save("ABC234", "t", p, a, opts) });
+    q.drafts.set(1, { words: ["miel"] });
+    q.queue.send(1);
+    q.queue.stop();
+    await settle();
+    assert.equal(signals[0].aborted, true);
+    assert.equal(q.timers.pending().length, 0);
+    assert.deepEqual(q.drafts.dirty(), [1]);
+  });
+});
+
+test("every known process has one plain line and anything else gets the general one", () => {
+  const lines = ["Natural", "natural", "LAVADO", "Honey"].map(processNote);
+  for (const line of lines) {
+    assert.match(line, /^[A-ZÁÉÍÓÚ].*\.$/);
+    assert.ok(line.length <= 140, line);
+    assert.doesNotMatch(line, /[!¡]/);
+  }
+  assert.equal(lines[0], lines[1]);
+  assert.equal(new Set(lines).size, 3);
+  assert.match(processNote("Natural"), /fruta/);
+  assert.match(processNote("Lavado"), /agua/);
+  assert.match(processNote("Honey"), /miel/);
+  const general = processNote("Anaeróbico 72 horas");
+  assert.ok(!lines.includes(general));
+  assert.match(general, /proceso/i);
+  assert.equal(processNote("  "), null);
+  assert.equal(processNote(null), null);
+  assert.equal(processLine("Natural"), "proceso natural");
+  assert.equal(processLine(null), null);
 });
 
 test("leaving a cata forgets the token, the name and every draft", () => {
@@ -361,7 +738,7 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
-function queueFor({ save, open = () => true, drafts = createDrafts({ storage: fakeStorage(), code: "ABC234" }) } = {}) {
+function queueFor({ save, open = () => true, persistent, drafts = createDrafts({ storage: fakeStorage(), code: "ABC234" }) } = {}) {
   const timers = fakeTimers();
   const statuses = [];
   let removed = 0;
@@ -370,6 +747,7 @@ function queueFor({ save, open = () => true, drafts = createDrafts({ storage: fa
     drafts,
     save,
     isOpen: open,
+    persistent,
     onStatus: (s) => statuses.push(s),
     onRemoved: () => removed++,
     onSettled: () => settled++,

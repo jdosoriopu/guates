@@ -44,7 +44,7 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
       </section>
 
       <section className="cata-question">
-        <Scale label="¿Qué tanto te gustó?" value={answers.liking} onChange={(v) => onChange({ liking: v })} />
+        <Scale label="¿Qué tanto te gustó?" low="poco" high="mucho" value={answers.liking} onChange={(v) => onChange({ liking: v })} />
       </section>
 
       <section className="cata-question">

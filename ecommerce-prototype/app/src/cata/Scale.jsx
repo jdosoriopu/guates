@@ -3,6 +3,7 @@ import React, { useId, useRef } from "react";
 const VALUES = [1, 2, 3, 4, 5];
 
 // A radio group drawn as five circles; arrows move the choice, tapping the chosen value again clears it.
+// The two ends carry their meaning in their names ("1, suave"), since the printed ends below are only visual.
 export function Scale({ label, hint, low, high, value, onChange }) {
   const labelId = useId();
   const hintId = useId();
@@ -37,7 +38,7 @@ export function Scale({ label, hint, low, high, value, onChange }) {
               type="button"
               role="radio"
               aria-checked={checked}
-              aria-label={String(n)}
+              aria-label={[n, i === 0 ? low : i === VALUES.length - 1 ? high : null].filter(Boolean).join(", ")}
               tabIndex={checked || (value == null && i === 0) ? 0 : -1}
               className={`cata-dot${value != null && n <= value ? " is-on" : ""}`}
               onClick={() => onChange(checked ? null : n)}

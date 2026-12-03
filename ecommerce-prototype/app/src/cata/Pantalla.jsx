@@ -5,22 +5,21 @@ import { RevealCard } from "./RevealCard.jsx";
 import { recolour } from "./Illustration.jsx";
 import { Qr, guestUrl } from "./Qr.jsx";
 import { peopleInside, readyCount, roomKey, roomScreen } from "./room-logic.js";
+import { safeStorage } from "./storage.js";
 
 const QR_LABEL = "Código QR para entrar a la cata";
 
-const tabStorage = () => {
-  try {
-    return window.sessionStorage;
-  } catch {
-    return null;
-  }
-};
+const OFFLINE = "Sin conexión, seguimos intentando.";
 
 function Logo() {
   const [markup, setMarkup] = useState(null);
   useEffect(() => {
     let live = true;
-    import("../../../../guates-design-system/assets/Logos/guates-logo-alternativo.svg?raw").then((m) => live && setMarkup(recolour(m.default)));
+    // A logo that cannot load (a deploy replaced its chunk, the signal dropped) leaves its space empty.
+    import("../../../../guates-design-system/assets/Logos/guates-logo-alternativo.svg?raw").then(
+      (m) => live && setMarkup(recolour(m.default)),
+      () => {},
+    );
     return () => {
       live = false;
     };
@@ -40,7 +39,7 @@ function Address({ code }) {
 }
 
 export function Pantalla({ code, urlKey }) {
-  const key = useMemo(() => roomKey({ storage: tabStorage(), code, fromUrl: urlKey }), [code, urlKey]);
+  const key = useMemo(() => roomKey({ storage: safeStorage(() => window.sessionStorage), code, fromUrl: urlKey }), [code, urlKey]);
 
   // The key opens the feed, so it does not stay in the address bar for anyone to read off the screen.
   useEffect(() => {
@@ -51,52 +50,72 @@ export function Pantalla({ code, urlKey }) {
     window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + (rest ? `#${rest}` : ""));
   }, []);
 
-  const { data, error } = usePolling((v) => cataApi.room(code, key, v));
+  const { data, error, offline } = usePolling((v, opts) => cataApi.room(code, key, v, opts));
 
   // The poller only reports the errors that stop it (404 and 401), and none of them can recover.
   if (error) return <h1 className="cata-h1">No encontramos esta cata.</h1>;
-  if (!data) return <p role="status">Preparando la pantalla de la cata…</p>;
-
-  const { session, guests, current, reveal } = data;
-
-  switch (roomScreen(data)) {
-    case "waiting":
-      return (
-        <div className="cata-room cata-room--waiting">
-          <div className="cata-room-intro">
-            <Logo />
-            <h1 className="cata-room-title">{session.name}</h1>
-            <p className="cata-room-lead">Escanea el código con tu teléfono para entrar.</p>
-            <Address code={session.code} />
-            <p className="cata-room-count">{peopleInside(guests)}</p>
-          </div>
-          <Qr value={guestUrl(session.code)} size="min(78vh, 42vw)" label={QR_LABEL} />
-        </div>
-      );
-    case "tasting":
-      return (
-        <div className="cata-room cata-room--tasting">
-          <p className="cata-room-session">{session.name}</p>
-          <h1 className="cata-room-title">
-            Café {current.position} de {session.total}
-          </h1>
-          <p className="cata-room-lead">Probando…</p>
-          <p className="cata-room-count">{readyCount(current.done, guests)}</p>
-          <div className="cata-room-corner">
-            <Qr value={guestUrl(session.code)} size="min(22vh, 14vw)" label={QR_LABEL} />
-            <Address code={session.code} />
-          </div>
-        </div>
-      );
-    case "reveal":
-      return <RevealCard size="room" level={1} position={reveal.position} identity={reveal.identity} group={reveal.group} />;
-    default:
-      return (
-        <div className="cata-room cata-room--over">
-          <Logo />
-          <h1 className="cata-room-title">Gracias por catar con Guates</h1>
-          <p className="cata-room-hand">Donde empieza otro mapa del café</p>
-        </div>
-      );
+  const trouble = offline && (
+    <p role="status" className="cata-room-offline">
+      {OFFLINE}
+    </p>
+  );
+  if (!data) {
+    return (
+      <>
+        <p role="status">Preparando la pantalla de la cata…</p>
+        {trouble}
+      </>
+    );
   }
+  const view = () => {
+    const { session, guests, current, reveal } = data;
+
+    switch (roomScreen(data)) {
+      case "waiting":
+        return (
+          <div className="cata-room cata-room--waiting">
+            <div className="cata-room-intro">
+              <Logo />
+              <h1 className="cata-room-title">{session.name}</h1>
+              <p className="cata-room-lead">Escanea el código con tu teléfono para entrar.</p>
+              <Address code={session.code} />
+              <p className="cata-room-count">{peopleInside(guests)}</p>
+            </div>
+            <Qr value={guestUrl(session.code)} size="min(78vh, 42vw)" label={QR_LABEL} />
+          </div>
+        );
+      case "tasting":
+        return (
+          <div className="cata-room cata-room--tasting">
+            <p className="cata-room-session">{session.name}</p>
+            <h1 className="cata-room-title">
+              Café {current.position} de {session.total}
+            </h1>
+            <p className="cata-room-lead">Probando…</p>
+            <p className="cata-room-count">{readyCount(current.done, guests)}</p>
+            <div className="cata-room-corner">
+              <Qr value={guestUrl(session.code)} size="min(22vh, 14vw)" label={QR_LABEL} />
+              <Address code={session.code} />
+            </div>
+          </div>
+        );
+      case "reveal":
+        return <RevealCard size="room" level={1} position={reveal.position} identity={reveal.identity} group={reveal.group} />;
+      default:
+        return (
+          <div className="cata-room cata-room--over">
+            <Logo />
+            <h1 className="cata-room-title">Gracias por catar con Guates</h1>
+            <p className="cata-room-hand">Donde empieza otro mapa del café</p>
+          </div>
+        );
+    }
+  };
+
+  return (
+    <>
+      {view()}
+      {trouble}
+    </>
+  );
 }

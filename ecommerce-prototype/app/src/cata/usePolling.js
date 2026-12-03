@@ -4,14 +4,15 @@ import { createPoller } from "./poller.js";
 export function usePolling(fetcher, { intervalMs = 2000 } = {}) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [offline, setOffline] = useState(false);
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
 
   useEffect(() => {
-    const poller = createPoller({ fetcher: (v) => fetcherRef.current(v), intervalMs, onData: setData, onFatal: setError });
+    const poller = createPoller({ fetcher: (v, opts) => fetcherRef.current(v, opts), intervalMs, onData: setData, onFatal: setError, onTrouble: setOffline });
     poller.start();
     return poller.stop;
   }, [intervalMs]);
 
-  return { data, error };
+  return { data, error, offline };
 }

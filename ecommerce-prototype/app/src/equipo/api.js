@@ -1,3 +1,5 @@
+import { withDeadline } from "../cata/deadline.js";
+
 const FALLBACK = "No pudimos conectarnos con el servidor. Revisa tu conexión e intenta de nuevo.";
 
 export class ApiError extends Error {
@@ -12,18 +14,23 @@ export const setUnauthorizedHandler = (fn) => {
   onUnauthorized = fn;
 };
 
-async function request(path, { method = "GET", body } = {}) {
-  let res;
-  try {
-    res = await fetch(`/api/equipo${path}`, {
+// Only the live view's poll carries a deadline: a save can wait on Pulso, a poll must never hold up the next one.
+async function request(path, { method = "GET", body, poll } = {}) {
+  const send = async (signal) => {
+    const res = await fetch(`/api/equipo${path}`, {
       method,
       headers: { Accept: "application/json", ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
     });
+    return [res, res.status === 204 ? null : await res.json().catch(() => null)];
+  };
+  let res, json;
+  try {
+    [res, json] = await (poll ? withDeadline(send, { signal: poll.signal }) : send());
   } catch {
     throw new ApiError(0, FALLBACK);
   }
-  const json = res.status === 204 ? null : await res.json().catch(() => null);
   if (res.status === 401 && path !== "/login") onUnauthorized();
   if (!res.ok) throw new ApiError(res.status, json?.error || FALLBACK);
   return json;
@@ -52,6 +59,7 @@ export const api = {
   catas: () => request("/catas"),
   createCata: (body) => post("/catas", body),
   cata: (id, v) => request(v === undefined ? cata(id) : `${cata(id)}?v=${encodeURIComponent(v)}`),
+  pollCata: (id, v, { signal } = {}) => request(v === undefined ? cata(id) : `${cata(id)}?v=${encodeURIComponent(v)}`, { poll: { signal } }),
   saveCata: (id, body) => request(cata(id), { method: "PUT", body }),
   duplicateCata: (id) => post(`${cata(id)}/duplicar`),
   deleteCata: (id) => request(cata(id), { method: "DELETE" }),

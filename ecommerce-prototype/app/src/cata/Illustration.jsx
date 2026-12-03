@@ -22,7 +22,11 @@ export function Illustration({ name, color, size = 160, title }) {
   useEffect(() => {
     let live = true;
     setMarkup(null);
-    (SOURCES[name] ?? SOURCES.granos)().then((m) => live && setMarkup(recolour(m.default)));
+    // A drawing that cannot load leaves its square empty; the reveal reads the same without it.
+    (SOURCES[name] ?? SOURCES.granos)().then(
+      (m) => live && setMarkup(recolour(m.default)),
+      () => {},
+    );
     return () => {
       live = false;
     };
