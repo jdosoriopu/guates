@@ -7,9 +7,14 @@ export async function cataPublicRoutes(app) {
   const { cata } = app.deps;
   const joinLimiter = createRateLimiter({ max: 120, now: app.deps.now });
 
-  app.setErrorHandler((err, _req, reply) => {
+  // Every error here carries a `code`, so the guest page can branch on it without parsing Fastify's own errors.
+  app.setErrorHandler((err, req, reply) => {
     if (err instanceof CataError) return reply.code(err.status).send({ error: err.message, code: err.code });
-    throw err;
+    if (err.statusCode >= 400 && err.statusCode < 500) {
+      return reply.code(err.statusCode).send({ error: "La solicitud no es válida.", code: "bad_request" });
+    }
+    req.log.error(err);
+    return reply.code(500).send({ error: "Algo salió mal de nuestro lado. Intenta de nuevo en un momento.", code: "server_error" });
   });
 
   app.post("/:code/join", async (req, reply) => {

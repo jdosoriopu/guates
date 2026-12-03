@@ -324,7 +324,6 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
 
   function guestState(code, token) {
     const s = sessionByCode(code);
-    if (s.status === "borrador") throw notStarted();
     if (!token) return { version: s.version, session: { name: s.name, status: s.status } };
 
     const guest = db.prepare("SELECT id FROM cata_guests WHERE session_id = ? AND token_hash = ?").get(s.id, hashToken(token));

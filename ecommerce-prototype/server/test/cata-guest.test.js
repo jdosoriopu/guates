@@ -111,8 +111,11 @@ test("state without a token shows only the name and status", async () => {
 
   const draft = await evening();
   const early = await draft.state();
-  assert.equal(early.statusCode, 409);
-  assert.equal(early.json().code, "not_started");
+  assert.equal(early.statusCode, 200);
+  assert.deepEqual(Object.keys(early.json()).sort(), ["session", "version"]);
+  assert.deepEqual(early.json().session, { name: "Cata de diciembre", status: "borrador" });
+  const unchanged = await draft.state(null, early.json().version);
+  assert.equal(unchanged.statusCode, 204);
 });
 
 test("an unrevealed coffee has no identity", async () => {
@@ -200,6 +203,18 @@ test("a removed guest is told so", async () => {
   assert.equal((await e.state("no-es-un-token")).statusCode, 401);
   const other = await opened();
   assert.equal((await other.state(beto, undefined, { code: other.code })).statusCode, 401);
+});
+
+test("a malformed join body answers with a code", async () => {
+  const e = await opened();
+  const res = await e.app.inject({
+    method: "POST",
+    url: `/api/cata/${e.code}/join`,
+    payload: "{ no es json",
+    headers: { "content-type": "application/json" },
+  });
+  assert.equal(res.statusCode, 400);
+  assert.deepEqual(res.json(), { error: "La solicitud no es válida.", code: "bad_request" });
 });
 
 test("a deleted session answers 404 to its guests", async () => {
