@@ -508,6 +508,13 @@ textarea:focus-visible,
   font: 700 40px/1.2 var(--font-sans);
   letter-spacing: 0.08em;
 }
-.eq-title-row + .eq-card {
+.eq-title-row + .eq-card,
+.eq-title-row + .eq-lock {
   margin-top: var(--space-4);
+}
+.eq-lock {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }

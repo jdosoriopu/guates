@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { coffeeLook } from "../cata/coffees.js";
-import { CataChip, Confirm } from "./Catas.jsx";
+import { CataChip, Confirm } from "./cata-ui.jsx";
 
 const MAX_COFFEES = 12;
 const MAX_WORDS = 24;
@@ -247,6 +247,8 @@ export function CataSetup({ detail, onOpened }) {
         <CataChip status={saved.status} />
       </div>
 
+      {/* Locked while a save or the opening is in flight, so the reply never overwrites edits made meanwhile. */}
+      <fieldset className="eq-lock" disabled={busy} aria-busy={busy}>
       <section className="eq-card eq-form" aria-labelledby="eq-datos">
         <h2 id="eq-datos" className="eq-h2">
           Datos
@@ -299,6 +301,7 @@ export function CataSetup({ detail, onOpened }) {
       </section>
 
       <Words words={draft.words} onChange={(words) => edit({ words })} />
+      </fieldset>
 
       <div aria-live="polite">
         {notice && (

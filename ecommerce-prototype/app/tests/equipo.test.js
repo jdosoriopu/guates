@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { money, relativeTime, waLink, mapsLink, addressText, bagsLabel, filterOrders, isTestOrder } from "../src/equipo/format.js";
 import { pushSupport, keyBytes } from "../src/equipo/push.js";
 import { routeFor } from "../src/equipo/routes.js";
-import { nextAction } from "../src/equipo/cata-logic.js";
+import { confirmStillValid, nextAction } from "../src/equipo/cata-logic.js";
 
 const order = {
   no: "WEB-1001", name: "Laura Gómez", document: "52123456", phone: "3109876543", address: "Carrera 7 # 45-10", notes: "Apto 301",
@@ -99,4 +99,23 @@ test("the main button follows the evening", () => {
   assert.deepEqual(nextAction(evening("revelado", "abierto")), { kind: "revelar", position: 2, label: "Revelar" });
   assert.deepEqual(nextAction(evening("revelado", "revelado")), { kind: "terminar", label: "Terminar la cata" });
   assert.equal(nextAction({ ...evening("revelado", "revelado"), status: "terminada" }), null);
+});
+
+test("a pending confirm is dropped when polling changes what it asked about", () => {
+  const detail = (a, b, { status = "abierta", guests = [{ id: 4, name: "Ana", done: false }] } = {}) => ({
+    status,
+    coffees: [{ position: 1, state: a }, { position: 2, state: b }],
+    guests,
+  });
+  const reveal1 = { kind: "revelar", position: 1 };
+  const removeAna = { kind: "quitar", guestId: 4, name: "Ana" };
+  const finish = { kind: "terminar" };
+
+  assert.equal(confirmStillValid(reveal1, detail("abierto", "pendiente")), true);
+  assert.equal(confirmStillValid(reveal1, detail("revelado", "abierto")), false);
+  assert.equal(confirmStillValid(reveal1, detail("abierto", "pendiente", { status: "terminada" })), false);
+  assert.equal(confirmStillValid(removeAna, detail("abierto", "pendiente")), true);
+  assert.equal(confirmStillValid(removeAna, detail("abierto", "pendiente", { guests: [] })), false);
+  assert.equal(confirmStillValid(finish, detail("abierto", "pendiente")), true);
+  assert.equal(confirmStillValid(finish, detail("revelado", "revelado", { status: "terminada" })), false);
 });

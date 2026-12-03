@@ -319,7 +319,15 @@ test("the host sets up and runs a cata from the dashboard", async ({ page, brows
 
   const sala = page.getByRole("region", { name: "Pantalla de la sala" });
   await expect(sala.getByRole("button", { name: "Copiar enlace" })).toBeVisible();
-  await expect(sala.getByRole("link", { name: "Abrir la pantalla" })).toHaveAttribute("href", new RegExp(`/cata/${code}/pantalla\\?k=`));
+  const salaLink = sala.getByRole("link", { name: "Abrir la pantalla" });
+  await expect(salaLink).toHaveAttribute("href", new RegExp(`/cata/${code}/pantalla\\?k=`));
+  const room = await newScreen(browser);
+  await room.goto(await salaLink.getAttribute("href"));
+  await expect(heading(room)).toHaveText("Cata de diciembre");
+  await expect(qr(room)).toBeVisible();
+  const roomHidesSecrets = async (...hidden) => {
+    for (const text of ["Ana", ...hidden]) await expect(room.locator("body")).not.toContainText(text);
+  };
 
   const ana = await joinAs(browser, code, "Ana");
   await expect(page.getByText("1 persona", { exact: true })).toBeVisible({ timeout: 5000 });
@@ -328,7 +336,11 @@ test("the host sets up and runs a cata from the dashboard", async ({ page, brows
   await page.getByRole("button", { name: "Abrir café 1" }).click();
   await expect(page.getByText("Café 1 de 2 · El Elegante, Geisha Feria")).toBeVisible();
   await expect(page.getByText("0 de 1 listos")).toBeVisible();
+  await expect(heading(room)).toHaveText("Café 1 de 2");
+  await roomHidesSecrets("Geisha", "El Elegante", "Lote sorpresa", "Perezoso");
   await expect(heading(ana)).toHaveText("Café 1 de 2");
+  await expect(ana.getByRole("button", { name: "mandarina" })).toBeVisible();
+  await expect(ana.getByRole("button", { name: "vino" })).toHaveCount(0);
   await ana.getByRole("button", { name: "chocolate" }).click();
   await ana.getByLabel("Tus palabras (opcional)").fill("Me supo a postre de la abuela");
   await ana.getByRole("button", { name: "Listo" }).click();
@@ -336,9 +348,15 @@ test("the host sets up and runs a cata from the dashboard", async ({ page, brows
 
   await page.getByRole("button", { name: "Revelar" }).click();
   await expect(page.getByRole("region", { name: "Lo que encontró el grupo (1 persona)" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Café 1 era…" })).toContainText("Jazmín y miel");
+  await expect(heading(room)).toHaveText("Café 1 era…");
+  await expect(room.locator("main")).toContainText("Geisha Feria");
+  await roomHidesSecrets("Lote sorpresa", "Perezoso");
   await expect(page.getByRole("button", { name: "Abrir café 2" })).toBeVisible();
 
   await page.getByRole("button", { name: "Abrir café 2" }).click();
+  await expect(heading(room)).toHaveText("Café 2 de 2");
+  await roomHidesSecrets("Lote sorpresa", "Perezoso");
   await page.getByRole("button", { name: "Revelar" }).click();
   await expect(page.getByText("Nadie ha anotado este café todavía. ¿Revelarlo de todos modos?")).toBeVisible();
   await page.getByRole("button", { name: "Sí, revelarlo" }).click();
@@ -351,6 +369,12 @@ test("the host sets up and runs a cata from the dashboard", async ({ page, brows
   await expect(page.getByRole("article", { name: "Café 1 era…" })).toBeVisible();
   await expect(page.getByRole("article", { name: "Café 2 era…" })).toBeVisible();
   await expect(page.locator("body")).not.toContainText("postre de la abuela");
+  await expect(room.getByText("Gracias por catar con Guates")).toBeVisible();
+  await roomHidesSecrets();
+  await room.context().close();
+  await expect(page.getByRole("link", { name: "Ver código QR" })).toBeVisible();
+  await expect(sala.getByText("La cata terminó: la pantalla muestra el cierre para despedir a todos.")).toBeVisible();
+  await expect(sala.getByRole("link", { name: "Abrir la pantalla" })).toHaveAttribute("href", new RegExp(`/cata/${code}/pantalla\\?k=`));
 
   await page.getByRole("navigation", { name: "Tablero" }).getByRole("link", { name: "Catas" }).click();
   const original = page.getByRole("listitem").filter({ hasText: "Cata de diciembre" }).filter({ hasNotText: "(copia)" }).first();
@@ -374,4 +398,30 @@ test("an open cata cannot be edited", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Abrir café 1" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Agregar café" })).toHaveCount(0);
   await expect(page.getByLabel("Nombre de la cata")).toHaveCount(0);
+});
+
+test("a slow save locks the draft until the server answers", async ({ page }) => {
+  await login(page);
+  const created = await (await page.request.post("/api/equipo/catas", { data: { name: "Cata lenta" } })).json();
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route(`**/api/equipo/catas/${created.id}`, async (route) => {
+    if (route.request().method() === "PUT") await held;
+    await route.continue();
+  });
+  await page.goto(`/equipo/catas/${created.id}`);
+  const name = page.getByLabel("Nombre de la cata");
+  await name.fill("Cata lenta, primera");
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(name).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Agregar café" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Quitar vino" })).toBeDisabled();
+  await expect(page.getByLabel("Agregar palabra")).toBeDisabled();
+  await expect(page.getByText("Guardado", { exact: true })).toHaveCount(0);
+  release();
+  await expect(page.getByText("Guardado", { exact: true })).toBeVisible();
+  await expect(name).toBeEnabled();
+  await expect(name).toHaveValue("Cata lenta, primera");
+  const saved = await (await page.request.get(`/api/equipo/catas/${created.id}`)).json();
+  expect(saved.name).toBe("Cata lenta, primera");
 });

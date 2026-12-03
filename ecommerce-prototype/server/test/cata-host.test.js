@@ -245,3 +245,18 @@ test("an open cata cannot be edited", async () => {
   assert.deepEqual(after.words, WORDS);
   assert.equal(after.coffees.length, 1);
 });
+
+test("the detail answers 204 when the host already has this version", async () => {
+  const s = await setup();
+  const { id, version } = await s.create();
+  const same = await s.api("GET", `/catas/${id}?v=${version}`);
+  assert.equal(same.statusCode, 204);
+  assert.equal(same.body, "");
+  for (const url of [`/catas/${id}?v=${version - 1}`, `/catas/${id}`, `/catas/${id}?v=abc`]) {
+    const res = await s.api("GET", url);
+    assert.equal(res.statusCode, 200, url);
+    assert.equal(res.json().id, id);
+    assert.equal(res.json().version, version);
+  }
+  assert.equal((await s.api("GET", `/catas/999?v=1`)).statusCode, 404);
+});

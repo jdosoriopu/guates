@@ -11,3 +11,11 @@ export function nextAction(detail) {
   if (pending) return { kind: "abrir-cafe", position: pending.position, label: `Abrir café ${pending.position}` };
   return { kind: "terminar", label: "Terminar la cata" };
 }
+
+// A confirm keeps what it was asked about; a poll that moves the evening past it cancels it instead of retargeting it.
+export function confirmStillValid(pending, detail) {
+  if (detail.status !== "abierta") return false;
+  if (pending.kind === "revelar") return detail.coffees.some((c) => c.position === pending.position && c.state === "abierto");
+  if (pending.kind === "quitar") return detail.guests.some((g) => g.id === pending.guestId);
+  return pending.kind === "terminar";
+}
