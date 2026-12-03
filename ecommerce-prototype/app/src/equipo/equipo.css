@@ -369,3 +369,145 @@ textarea:focus-visible,
   align-items: center;
   gap: var(--space-2);
 }
+
+/* Catas */
+.eq-cata {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.eq-cata .eq-actions {
+  margin-top: var(--space-2);
+}
+.eq-cata-name {
+  font: 500 18px/24px var(--font-slab);
+  color: var(--ink);
+  border-radius: var(--radius-sm);
+}
+.eq-cata-people {
+  margin: var(--space-2) 0 var(--space-4);
+  font-variant-numeric: tabular-nums;
+}
+.eq-confirm {
+  margin: var(--space-3) 0;
+  padding: var(--space-4);
+  border: 2px solid var(--cereza-profunda);
+  border-radius: var(--radius-md);
+}
+.eq-confirm p {
+  margin: 0;
+}
+.eq-confirm .eq-actions {
+  margin-top: var(--space-3);
+}
+.eq-picker {
+  margin-top: var(--space-3);
+}
+.eq-picker-list {
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+}
+.eq-pick {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: 400 16px/1.4 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.eq-pick:hover {
+  background: var(--luz-de-manana);
+  color: var(--cafe-de-origen);
+}
+.eq-words {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+  padding: 0;
+}
+.eq-word {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 0 0 var(--space-3);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-pill);
+  font: 500 15px/20px var(--font-sans);
+}
+.eq-word-remove {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius-circle);
+  background: transparent;
+  color: var(--ink);
+  font: 500 20px/1 var(--font-sans);
+  cursor: pointer;
+}
+.eq-inline {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.eq-inline input {
+  flex: 1;
+}
+.eq-room {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+.eq-room .eq-actions {
+  margin-top: 0;
+}
+.eq-guests {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.eq-guests li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 44px;
+  border-top: 1px solid var(--line);
+}
+.eq-guest-done {
+  font-weight: 700;
+}
+.eq-qr-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.eq-qr-page p {
+  margin: 0 0 var(--space-3);
+}
+.eq-qr-page .cata-qr {
+  margin: var(--space-2) 0 var(--space-4);
+  border-radius: var(--radius-md);
+}
+.eq-qr-address {
+  font: 500 24px/1.3 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.eq-qr-code-line {
+  font: 400 24px/1.3 var(--font-sans);
+}
+.eq-qr-code {
+  font: 700 40px/1.2 var(--font-sans);
+  letter-spacing: 0.08em;
+}
+.eq-title-row + .eq-card {
+  margin-top: var(--space-4);
+}

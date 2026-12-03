@@ -1,0 +1,250 @@
+import React, { useEffect, useState } from "react";
+import { api } from "./api.js";
+import { Link } from "./App.jsx";
+import { nextAction, people } from "./cata-logic.js";
+import { CataChip, Confirm } from "./Catas.jsx";
+import { ApiError as CataApiError } from "../cata/api.js";
+import { coffeeLook } from "../cata/coffees.js";
+import { Qr, guestUrl } from "../cata/Qr.jsx";
+import { RevealCard } from "../cata/RevealCard.jsx";
+import { readyCount } from "../cata/room-logic.js";
+import { usePolling } from "../cata/usePolling.js";
+
+export { nextAction };
+
+const QR_LABEL = "Código QR para entrar a la cata";
+const NOBODY = "Nadie ha anotado este café todavía. ¿Revelarlo de todos modos?";
+const FINISH = "¿Terminar la cata? Los cafés sin revelar se mostrarán sin resultado del grupo.";
+
+const roomUrl = (d) => `${guestUrl(d.code)}/pantalla?k=${encodeURIComponent(d.roomKey)}`;
+
+// The shared poller only stops on its own ApiError, so a deleted cata (404) ends the feed here too.
+const pollCata = (id, v) =>
+  api.cata(id, v).catch((err) => {
+    throw new CataApiError(err.status, "host", err.message);
+  });
+
+function currentLine(detail) {
+  const total = detail.coffees.length;
+  const c = detail.coffees.find((x) => x.position === detail.current);
+  if (!c) return detail.status === "terminada" ? "La cata terminó." : "Todavía no abres ningún café.";
+  return `Café ${c.position} de ${total} · ${[coffeeLook(c.contentKey).name, c.name].filter(Boolean).join(", ")}`;
+}
+
+function Room({ detail }) {
+  const { Button } = window.Guates;
+  const [notice, setNotice] = useState("");
+  const url = roomUrl(detail);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setNotice("Copiamos el enlace de la pantalla.");
+    } catch {
+      setNotice("No pudimos copiar. Mantén presionado el enlace para copiarlo a mano.");
+    }
+  };
+  return (
+    <section className="eq-card" aria-labelledby="eq-sala">
+      <h2 id="eq-sala" className="eq-h2">
+        Pantalla de la sala
+      </h2>
+      <p className="body-sm eq-muted">Ábrela en el computador conectado al televisor o al proyector. Muestra el avance y cada café revelado.</p>
+      <div className="eq-room">
+        <Qr value={url} size={120} label="Código QR de la pantalla de la sala" />
+        <div className="eq-actions">
+          <Button variant="secondary" href={url} target="_blank" rel="noopener noreferrer">
+            Abrir la pantalla
+          </Button>
+          <Button variant="secondary" type="button" onClick={copy}>
+            Copiar enlace
+          </Button>
+        </div>
+      </div>
+      <div aria-live="polite">
+        {notice && (
+          <p role="status" className="eq-notice">
+            {notice}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function CataLive({ initial }) {
+  const { Button } = window.Guates;
+  const id = initial.id;
+  const [latest, setLatest] = useState(initial);
+  const [asking, setAsking] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const { data, error: gone } = usePolling((v) => pollCata(id, v));
+  const detail = data && data.version > latest.version ? data : latest;
+
+  if (gone) return <p role="alert" className="eq-error">{gone.message}</p>;
+
+  const run = async (action) => {
+    setBusy(true);
+    setError("");
+    try {
+      const next = await action();
+      if (next) setLatest(next);
+      setAsking(null);
+    } catch (err) {
+      if (err.status !== 401) setError(err.message);
+    }
+    setBusy(false);
+  };
+
+  const current = detail.coffees.find((c) => c.position === detail.current);
+  const action = nextAction(detail);
+  const primary = () => {
+    if (action.kind === "abrir-cafe") return run(() => api.openCoffee(id, action.position));
+    if (action.kind === "revelar" && current?.done > 0) return run(() => api.revealCoffee(id, action.position));
+    setAsking(action.kind);
+  };
+  const revealed = detail.coffees.filter((c) => c.state === "revelado");
+  const guest = detail.guests.find((g) => g.id === asking);
+
+  return (
+    <>
+      <div className="eq-title-row">
+        <h1 className="eq-h1">{detail.name}</h1>
+        <CataChip status={detail.status} />
+      </div>
+      <p className="body eq-cata-people">{people(detail.guests.length)}</p>
+
+      <section className="eq-card" aria-labelledby="eq-ahora">
+        <h2 id="eq-ahora" className="eq-h2">
+          Ahora
+        </h2>
+        <p className="slab-label">{currentLine(detail)}</p>
+        {current?.state === "abierto" && <p className="data">{readyCount(current.done, detail.guests.length)}</p>}
+        {error && (
+          <p role="alert" className="eq-error">
+            {error}
+          </p>
+        )}
+        {asking === "revelar" && (
+          <Confirm message={NOBODY} confirmLabel="Sí, revelarlo" busy={busy} onConfirm={() => run(() => api.revealCoffee(id, action.position))} onCancel={() => setAsking(null)} />
+        )}
+        {asking === "terminar" && (
+          <Confirm message={FINISH} confirmLabel="Sí, terminarla" busy={busy} onConfirm={() => run(() => api.finishCata(id))} onCancel={() => setAsking(null)} />
+        )}
+        {action && asking === null && (
+          <div className="eq-actions">
+            <Button type="button" disabled={busy} onClick={primary}>
+              {action.label}
+            </Button>
+            {action.kind !== "terminar" && (
+              <Button variant="secondary" type="button" disabled={busy} onClick={() => setAsking("terminar")}>
+                Terminar la cata
+              </Button>
+            )}
+          </div>
+        )}
+      </section>
+
+      {detail.status === "abierta" && (
+        <>
+          <p>
+            <Link href={`/equipo/catas/${id}/qr`} className="eq-back">
+              Ver código QR
+            </Link>
+          </p>
+          <Room detail={detail} />
+        </>
+      )}
+
+      <section className="eq-card" aria-labelledby="eq-invitados">
+        <h2 id="eq-invitados" className="eq-h2">
+          Invitados
+        </h2>
+        {detail.guests.length === 0 && <p className="body eq-muted">Todavía no ha entrado nadie.</p>}
+        <ul className="eq-guests" aria-label="Invitados">
+          {detail.guests.map((g) => (
+            <li key={g.id}>
+              <span>
+                {g.name}
+                {current?.state === "abierto" && g.done && <span className="eq-guest-done"> · listo</span>}
+              </span>
+              {detail.status === "abierta" && asking !== g.id && (
+                <button type="button" className="eq-linkbtn" aria-label={`Quitar a ${g.name}`} disabled={busy} onClick={() => setAsking(g.id)}>
+                  Quitar
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        {guest && (
+          <Confirm
+            message={`¿Quitar a ${guest.name} de la cata? Se borran sus respuestas.`}
+            confirmLabel="Sí, quitar"
+            busy={busy}
+            onConfirm={() =>
+              run(async () => {
+                await api.removeGuest(id, guest.id);
+                return api.cata(id);
+              })
+            }
+            onCancel={() => setAsking(null)}
+          />
+        )}
+      </section>
+
+      {revealed.length > 0 && (
+        <section aria-labelledby="eq-revelados">
+          <h2 id="eq-revelados" className="eq-h2">
+            Revelados
+          </h2>
+          {revealed.map((c) => (
+            <RevealCard
+              key={c.position}
+              level={3}
+              position={c.position}
+              identity={{ name: c.name, contentKey: c.contentKey, process: c.process, guatesNotes: c.guatesNotes }}
+              group={c.group}
+            />
+          ))}
+        </section>
+      )}
+    </>
+  );
+}
+
+export function CataQr({ id }) {
+  const [detail, setDetail] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api.cata(id).then(setDetail, (err) => err.status !== 401 && setError(err.message));
+  }, [id]);
+
+  return (
+    <>
+      <p>
+        <Link href={`/equipo/catas/${id}`} className="eq-back">
+          Volver a la cata
+        </Link>
+      </p>
+      {error && (
+        <p role="alert" className="eq-error">
+          {error}
+        </p>
+      )}
+      {!detail && !error && <p role="status">Cargando el código…</p>}
+      {detail && (
+        <div className="eq-qr-page">
+          <h1 className="eq-h1">{detail.name}</h1>
+          {detail.status === "borrador" && <p className="body">Abre la cata para que la gente pueda entrar con este código.</p>}
+          <p className="body">Escanea el código con tu teléfono para entrar.</p>
+          <Qr value={guestUrl(detail.code)} size="min(608px, calc(100vw - 32px), 70vh)" label={QR_LABEL} />
+          <p className="eq-qr-address">{guestUrl(detail.code).replace(/^https?:\/\//, "")}</p>
+          <p className="eq-qr-code-line">
+            Código <span className="eq-qr-code">{detail.code}</span>
+          </p>
+        </div>
+      )}
+    </>
+  );
+}

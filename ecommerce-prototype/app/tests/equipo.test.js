@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { money, relativeTime, waLink, mapsLink, addressText, bagsLabel, filterOrders, isTestOrder } from "../src/equipo/format.js";
 import { pushSupport, keyBytes } from "../src/equipo/push.js";
+import { routeFor } from "../src/equipo/routes.js";
+import { nextAction } from "../src/equipo/cata-logic.js";
 
 const order = {
   no: "WEB-1001", name: "Laura Gómez", document: "52123456", phone: "3109876543", address: "Carrera 7 # 45-10", notes: "Apto 301",
@@ -76,4 +78,25 @@ test("the manifest takes its colours from the tokens", () => {
   assert.equal(manifest.background_color, hex["crema-de-papel"]);
   assert.equal(manifest.theme_color, hex["crema-de-papel"]);
   assert.deepEqual(manifest.icons.map((i) => i.sizes), ["192x192", "512x512"]);
+});
+
+test("routes for catas", () => {
+  assert.deepEqual(routeFor("/equipo/catas"), { name: "catas", title: "Catas" });
+  assert.deepEqual(routeFor("/equipo/catas/"), { name: "catas", title: "Catas" });
+  assert.deepEqual(routeFor("/equipo/catas/7"), { name: "cata", id: 7, title: "Cata" });
+  assert.deepEqual(routeFor("/equipo/catas/12/qr"), { name: "cata-qr", id: 12, title: "Código QR" });
+  assert.deepEqual(routeFor("/equipo/ajustes"), { name: "settings", title: "Ajustes" });
+  assert.deepEqual(routeFor("/equipo/pedidos/WEB-1001"), { name: "order", no: "WEB-1001", title: "Pedido WEB-1001" });
+  assert.deepEqual(routeFor("/equipo"), { name: "orders", title: "Pedidos" });
+  assert.deepEqual(routeFor("/equipo/entrar"), { name: "login", title: "Entrar" });
+});
+
+test("the main button follows the evening", () => {
+  const evening = (a, b) => ({ status: "abierta", coffees: [{ position: 1, state: a }, { position: 2, state: b }] });
+  assert.deepEqual(nextAction(evening("pendiente", "pendiente")), { kind: "abrir-cafe", position: 1, label: "Abrir café 1" });
+  assert.deepEqual(nextAction(evening("abierto", "pendiente")), { kind: "revelar", position: 1, label: "Revelar" });
+  assert.deepEqual(nextAction(evening("revelado", "pendiente")), { kind: "abrir-cafe", position: 2, label: "Abrir café 2" });
+  assert.deepEqual(nextAction(evening("revelado", "abierto")), { kind: "revelar", position: 2, label: "Revelar" });
+  assert.deepEqual(nextAction(evening("revelado", "revelado")), { kind: "terminar", label: "Terminar la cata" });
+  assert.equal(nextAction({ ...evening("revelado", "revelado"), status: "terminada" }), null);
 });

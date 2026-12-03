@@ -31,6 +31,7 @@ async function request(path, { method = "GET", body } = {}) {
 
 const post = (path, body = {}) => request(path, { method: "POST", body });
 const order = (no) => `/orders/${encodeURIComponent(no)}`;
+const cata = (id) => `/catas/${encodeURIComponent(id)}`;
 
 export const api = {
   login: (email, password) => post("/login", { email, password }),
@@ -48,6 +49,18 @@ export const api = {
   setAlias: (key, contentKey) => request(`/aliases/${encodeURIComponent(key)}`, { method: "PUT", body: { contentKey } }),
   pushKey: () => request("/push/key"),
   subscribe: (sub) => post("/push/subscribe", sub),
+  catas: () => request("/catas"),
+  createCata: (body) => post("/catas", body),
+  cata: (id, v) => request(v === undefined ? cata(id) : `${cata(id)}?v=${encodeURIComponent(v)}`),
+  saveCata: (id, body) => request(cata(id), { method: "PUT", body }),
+  duplicateCata: (id) => post(`${cata(id)}/duplicar`),
+  deleteCata: (id) => request(cata(id), { method: "DELETE" }),
+  cataOptions: () => request("/catas/opciones"),
+  openCata: (id) => post(`${cata(id)}/abrir`),
+  openCoffee: (id, p) => post(`${cata(id)}/cafes/${encodeURIComponent(p)}/abrir`),
+  revealCoffee: (id, p) => post(`${cata(id)}/cafes/${encodeURIComponent(p)}/revelar`),
+  finishCata: (id) => post(`${cata(id)}/terminar`),
+  removeGuest: (id, guestId) => request(`${cata(id)}/invitados/${encodeURIComponent(guestId)}`, { method: "DELETE" }),
   places: async () => {
     const res = await fetch("/api/places");
     if (!res.ok) throw new ApiError(res.status, FALLBACK);

@@ -4,6 +4,7 @@ import { hasContent } from "./drafts.js";
 import { decimal } from "./guest-logic.js";
 import { Illustration } from "./Illustration.jsx";
 import { topWords } from "./top-words.js";
+import "./reveal.css";
 
 const SCALES = [
   ["sweetness", "Dulzor"],

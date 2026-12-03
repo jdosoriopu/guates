@@ -266,3 +266,112 @@ test("a full reveal fits the room screen without scrolling", async ({ page, brow
   await ana.context().close();
   await room.context().close();
 });
+
+const group = (page, name) => page.getByRole("group", { name, exact: true });
+
+test("the host sets up and runs a cata from the dashboard", async ({ page, browser }) => {
+  await login(page);
+  await page.getByRole("navigation", { name: "Tablero" }).getByRole("link", { name: "Catas" }).click();
+  await expect(heading(page)).toHaveText("Catas");
+  await page.getByRole("button", { name: "Nueva cata" }).click();
+  await page.getByLabel("Nombre de la cata").fill("Cata de diciembre");
+  await page.getByRole("button", { name: "Crear" }).click();
+  await expect(heading(page)).toHaveText("Cata de diciembre");
+  await expect(page).toHaveURL(/\/equipo\/catas\/\d+$/);
+  const id = Number(/\/catas\/(\d+)$/.exec(page.url())[1]);
+
+  await page.getByRole("button", { name: "Agregar café" }).click();
+  await page.getByRole("button", { name: "El Elegante · Geisha Feria" }).click();
+  const first = group(page, "Café 1");
+  await expect(first.getByLabel("Nombre en la cata")).toHaveValue("Geisha Feria");
+  await first.getByLabel("Lo que encuentra Guates (opcional)").fill("Jazmín y miel");
+  await page.getByRole("button", { name: "Agregar café" }).click();
+  await page.getByRole("button", { name: "Otro café" }).click();
+  const second = group(page, "Café 2");
+  await second.getByLabel("Nombre en la cata").fill("Lote sorpresa");
+  await second.getByLabel("Ficha").selectOption("Perezoso");
+  await expect(page.getByRole("button", { name: "Subir café 2" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Bajar café 1" })).toBeVisible();
+
+  const words = page.getByRole("list", { name: "Palabras" }).getByRole("listitem");
+  await expect(words).toHaveCount(14);
+  await page.getByRole("button", { name: "Quitar vino" }).click();
+  await page.getByLabel("Agregar palabra").fill("mandarina");
+  await page.getByRole("button", { name: "Agregar", exact: true }).click();
+  await expect(words).toHaveCount(14);
+  await expect(words.filter({ hasText: "mandarina" })).toHaveCount(1);
+  await expect(words.filter({ hasText: "vino" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(page.getByText("Guardado", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Abrir la cata" }).click();
+  await expect(page.getByText("Al abrirla ya no podrás cambiar los cafés ni las palabras.")).toBeVisible();
+  await page.getByRole("button", { name: "Sí, abrirla" }).click();
+  await expect(page.getByText("Abierta", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Agregar café" })).toHaveCount(0);
+
+  const { code } = await (await page.request.get(`/api/equipo/catas/${id}`)).json();
+  await page.getByRole("link", { name: "Ver código QR" }).click();
+  await expect(page).toHaveURL(new RegExp(`/equipo/catas/${id}/qr$`));
+  await expect(page.getByRole("img", { name: "Código QR para entrar a la cata" })).toBeVisible();
+  await expect(page.getByText(code, { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Volver a la cata" }).click();
+
+  const sala = page.getByRole("region", { name: "Pantalla de la sala" });
+  await expect(sala.getByRole("button", { name: "Copiar enlace" })).toBeVisible();
+  await expect(sala.getByRole("link", { name: "Abrir la pantalla" })).toHaveAttribute("href", new RegExp(`/cata/${code}/pantalla\\?k=`));
+
+  const ana = await joinAs(browser, code, "Ana");
+  await expect(page.getByText("1 persona", { exact: true })).toBeVisible({ timeout: 5000 });
+  await expect(page.getByRole("list", { name: "Invitados" })).toContainText("Ana");
+
+  await page.getByRole("button", { name: "Abrir café 1" }).click();
+  await expect(page.getByText("Café 1 de 2 · El Elegante, Geisha Feria")).toBeVisible();
+  await expect(page.getByText("0 de 1 listos")).toBeVisible();
+  await expect(heading(ana)).toHaveText("Café 1 de 2");
+  await ana.getByRole("button", { name: "chocolate" }).click();
+  await ana.getByLabel("Tus palabras (opcional)").fill("Me supo a postre de la abuela");
+  await ana.getByRole("button", { name: "Listo" }).click();
+  await expect(page.getByText("1 de 1 listos")).toBeVisible();
+
+  await page.getByRole("button", { name: "Revelar" }).click();
+  await expect(page.getByRole("region", { name: "Lo que encontró el grupo (1 persona)" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Abrir café 2" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Abrir café 2" }).click();
+  await page.getByRole("button", { name: "Revelar" }).click();
+  await expect(page.getByText("Nadie ha anotado este café todavía. ¿Revelarlo de todos modos?")).toBeVisible();
+  await page.getByRole("button", { name: "Sí, revelarlo" }).click();
+  await expect(page.getByRole("article", { name: "Café 2 era…" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Terminar la cata" }).click();
+  await expect(page.getByText("¿Terminar la cata? Los cafés sin revelar se mostrarán sin resultado del grupo.")).toBeVisible();
+  await page.getByRole("button", { name: "Sí, terminarla" }).click();
+  await expect(page.getByText("Terminada", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Café 1 era…" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Café 2 era…" })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("postre de la abuela");
+
+  await page.getByRole("navigation", { name: "Tablero" }).getByRole("link", { name: "Catas" }).click();
+  const original = page.getByRole("listitem").filter({ hasText: "Cata de diciembre" }).filter({ hasNotText: "(copia)" }).first();
+  await expect(original).toContainText("Terminada");
+  await expect(original).toContainText("1 persona");
+  await expect(original).toContainText("2 cafés");
+  await original.getByRole("button", { name: "Duplicar" }).click();
+  const copy = page.getByRole("listitem").filter({ hasText: "Cata de diciembre (copia)" }).first();
+  await expect(copy).toContainText("Borrador");
+  await copy.getByRole("button", { name: "Eliminar" }).click();
+  await expect(copy.getByText("¿Eliminar esta cata? Se borran las respuestas de los invitados.")).toBeVisible();
+  await copy.getByRole("button", { name: "Sí, eliminarla" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Cata de diciembre (copia)" })).toHaveCount(0);
+  await ana.context().close();
+});
+
+test("an open cata cannot be edited", async ({ page }) => {
+  const { id } = await openCata(page, "Cata ya abierta");
+  await page.goto(`/equipo/catas/${id}`);
+  await expect(heading(page)).toHaveText("Cata ya abierta");
+  await expect(page.getByRole("button", { name: "Abrir café 1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Agregar café" })).toHaveCount(0);
+  await expect(page.getByLabel("Nombre de la cata")).toHaveCount(0);
+});

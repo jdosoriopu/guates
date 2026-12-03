@@ -4,17 +4,9 @@ import { Login } from "./Login.jsx";
 import { Orders } from "./Orders.jsx";
 import { OrderDetail } from "./OrderDetail.jsx";
 import { Settings } from "./Settings.jsx";
-
-const LOGIN = "/equipo/entrar";
-
-export function routeFor(pathname) {
-  const path = pathname.replace(/\/+$/, "") || "/";
-  if (path === LOGIN) return { name: "login", title: "Entrar" };
-  if (path === "/equipo/ajustes") return { name: "settings", title: "Ajustes" };
-  const m = path.match(/^\/equipo\/pedidos\/([^/]+)$/);
-  if (m) return { name: "order", no: decodeURIComponent(m[1]), title: `Pedido ${decodeURIComponent(m[1])}` };
-  return { name: "orders", title: "Pedidos" };
-}
+import { CataPage, Catas } from "./Catas.jsx";
+import { CataQr } from "./CataLive.jsx";
+import { LOGIN, routeFor } from "./routes.js";
 
 export function navigate(to, { replace = false } = {}) {
   history[replace ? "replaceState" : "pushState"](null, "", to);
@@ -33,6 +25,8 @@ export function Link({ href, children, ...rest }) {
     </a>
   );
 }
+
+const CATA_ROUTES = ["catas", "cata", "cata-qr"];
 
 const here = () => location.pathname + location.search;
 
@@ -109,6 +103,9 @@ export function App() {
           <Link href="/equipo" aria-current={route.name === "orders" || route.name === "order" ? "page" : undefined}>
             Pedidos
           </Link>
+          <Link href="/equipo/catas" aria-current={CATA_ROUTES.includes(route.name) ? "page" : undefined}>
+            Catas
+          </Link>
           <Link href="/equipo/ajustes" aria-current={route.name === "settings" ? "page" : undefined}>
             Ajustes
           </Link>
@@ -121,6 +118,9 @@ export function App() {
         {route.name === "orders" && <Orders />}
         {route.name === "order" && <OrderDetail key={route.no} no={route.no} />}
         {route.name === "settings" && <Settings />}
+        {route.name === "catas" && <Catas />}
+        {route.name === "cata" && <CataPage key={route.id} id={route.id} />}
+        {route.name === "cata-qr" && <CataQr key={route.id} id={route.id} />}
       </main>
     </>
   );

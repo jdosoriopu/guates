@@ -1,0 +1,195 @@
+/* RevealCard: the same card on the phone, the room screen and the dashboard. Tokens from bundle.css only. */
+.cata-illustration {
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+}
+.cata-illustration svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cata-h3 {
+  font: 600 16px/22px var(--font-slab);
+  margin: 0 0 var(--space-2);
+}
+.cata-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Reveal */
+.cata-reveal {
+  margin: 0 0 var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+/* Everything on the coffee's tone is large text: 24px+ or bold 19px+. */
+.cata-reveal-band {
+  padding: var(--space-6) var(--space-4);
+}
+.cata-reveal-body {
+  padding: var(--space-2) var(--space-4) var(--space-6);
+}
+.cata-reveal-detail {
+  font-weight: 500;
+}
+.cata-reveal p {
+  margin: 0 0 var(--space-2);
+}
+.cata-reveal-kicker {
+  margin: 0 0 var(--space-4);
+  font: 500 24px/30px var(--font-slab);
+  border-radius: var(--radius-sm);
+}
+.cata-reveal-name {
+  font: 600 36px/40px var(--font-slab);
+  margin-top: var(--space-3);
+}
+.cata-reveal-personality {
+  font-size: 24px;
+  line-height: 30px;
+}
+.cata-reveal-part {
+  margin-top: var(--space-6);
+}
+.cata-bars {
+  list-style: none;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.cata-bars li {
+  display: grid;
+  grid-template-columns: 8.5em 1fr 2em;
+  align-items: center;
+  gap: var(--space-2);
+}
+.cata-bar {
+  display: block;
+  height: 12px;
+}
+.cata-bar span {
+  display: block;
+  height: 100%;
+  background: currentColor;
+}
+.cata-bar-count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cata-averages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+}
+.cata-averages dt {
+  font-size: 14px;
+}
+.cata-averages dd {
+  margin: 0;
+  font: 600 20px/26px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.cata-own-words {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+}
+.cata-own-words li {
+  padding: var(--space-1) var(--space-3);
+  border: 2px solid currentColor;
+  border-radius: var(--radius-pill);
+}
+.cata-own-words li.is-shared {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.cata-own-note {
+  font-weight: 500;
+}
+.cata-own-text {
+  font-style: italic;
+}
+
+/* The room reveal puts the band and the group side by side; the phone keeps them stacked. */
+.cata-reveal--room {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  margin: 0;
+  font-size: clamp(18px, 1.6vw, 30px);
+}
+.cata-reveal--room .cata-reveal-band,
+.cata-reveal--room .cata-reveal-body {
+  padding: clamp(24px, 3vw, 64px);
+}
+.cata-reveal--room .cata-reveal-kicker {
+  font-size: clamp(24px, 2.4vw, 44px);
+  line-height: 1.2;
+}
+.cata-reveal--room .cata-reveal-name {
+  font-size: clamp(40px, 4vw, 88px);
+  line-height: 1.08;
+}
+.cata-reveal--room .cata-reveal-personality {
+  font-size: clamp(24px, 2vw, 40px);
+  line-height: 1.25;
+}
+.cata-reveal--room .cata-h3 {
+  font-size: clamp(20px, 1.8vw, 34px);
+  line-height: 1.25;
+}
+.cata-reveal--room .cata-averages dt {
+  font-size: 0.8em;
+}
+.cata-reveal--room .cata-averages dd {
+  font-size: 1.4em;
+  line-height: 1.2;
+}
+/* The room reveal never scrolls: the eight top words wrap in two columns and long notes stop at three lines. */
+.cata-reveal--room .cata-reveal-part {
+  margin-top: clamp(12px, 2.4vh, 32px);
+}
+.cata-reveal--room .cata-bars {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-6);
+  margin-bottom: var(--space-2);
+}
+.cata-reveal--room .cata-bars li {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "word count" "bar bar";
+  row-gap: 2px;
+}
+.cata-reveal--room .cata-bar-word {
+  grid-area: word;
+  overflow-wrap: anywhere;
+}
+.cata-reveal--room .cata-bar-count {
+  grid-area: count;
+}
+.cata-reveal--room .cata-bar {
+  grid-area: bar;
+  height: 0.3em;
+}
+.cata-bars-more {
+  font-weight: 500;
+}
+.cata-reveal--room .cata-reveal-notes {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
