@@ -117,3 +117,18 @@ export function recordCata(page) {
     },
   };
 }
+
+// Walks the phone sheet's three steps from the first; presses Listo unless done is false.
+export async function fillSheet(page, { words = [], scales = {}, liking, text, done = true } = {}) {
+  const radio = (scale, value) =>
+    page.getByRole("radiogroup", { name: scale }).getByRole("radio", { name: new RegExp(`^${value}(,|$)`) });
+  for (const word of words) await page.getByRole("button", { name: word, exact: true }).click();
+  await page.getByRole("button", { name: "Ahora, un sorbo" }).click();
+  for (const [scale, value] of Object.entries(scales)) await radio(scale, value).click();
+  await page.getByRole("button", { name: "Seguir" }).click();
+  if (liking != null) await radio("¿Qué tanto te gustó?", liking).click();
+  if (text != null) await page.getByLabel("Tus palabras (opcional)").fill(text);
+  if (!done) return;
+  await page.getByRole("button", { name: "Listo" }).click();
+  await expect(page.getByRole("heading", { name: "Listo.", exact: true })).toBeVisible();
+}

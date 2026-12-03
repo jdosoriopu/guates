@@ -80,81 +80,11 @@ h2:focus-visible {
   resize: vertical;
 }
 
-/* Sheet */
-.cata-question {
-  padding: var(--space-4) 0;
-  border-top: 1px solid var(--line);
-}
-.cata-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.cata-chip {
-  min-height: 44px;
-  padding: var(--space-2) var(--space-4);
-  border: 2px solid var(--cafe-de-origen);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--cafe-de-origen);
-  font: 500 16px/20px var(--font-sans);
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-.cata-chip[aria-pressed="true"] {
-  background: var(--cafe-de-origen);
-  color: var(--crema-de-papel);
-}
-.cata-scale {
-  margin: var(--space-3) 0;
-}
+/* Labels shared by the join form and the sheet */
 .cata-scale-label {
   display: block;
   margin: 0 0 var(--space-1);
   font: 600 16px/22px var(--font-slab);
-}
-.cata-scale-row {
-  display: flex;
-  justify-content: space-between;
-  max-width: 20rem;
-}
-.cata-dot {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-circle);
-  background: transparent;
-  cursor: pointer;
-  position: relative;
-}
-.cata-dot::after {
-  content: "";
-  position: absolute;
-  inset: 8px;
-  border: 2px solid var(--cafe-de-origen);
-  border-radius: var(--radius-circle);
-  transition: background-color 120ms ease;
-}
-.cata-dot.is-on::after {
-  background: var(--cafe-de-origen);
-}
-.cata-scale-ends {
-  display: flex;
-  justify-content: space-between;
-  max-width: 20rem;
-  margin: var(--space-1) 0 0;
-  font-size: 14px;
-  color: var(--ink-muted);
-}
-.cata-status {
-  min-height: 24px;
-  margin: var(--space-2) 0;
-  font-size: 14px;
-  color: var(--ink-muted);
-}
-.cata-done {
-  width: 100%;
 }
 
 /* Room screen: landscape, read from across a room, Crema ground with Café de origen ink. */

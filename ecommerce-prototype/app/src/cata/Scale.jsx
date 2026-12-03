@@ -2,9 +2,10 @@ import React, { useId, useRef } from "react";
 
 const VALUES = [1, 2, 3, 4, 5];
 
-// A radio group drawn as five circles; arrows move the choice, tapping the chosen value again clears it.
+// A radio group drawn as five coffee beans; arrows move the choice, tapping the chosen value again clears it.
 // The two ends carry their meaning in their names ("1, suave"), since the printed ends below are only visual.
-export function Scale({ label, hint, low, high, value, onChange }) {
+// labelHidden keeps the name for screen readers when a heading above already says it.
+export function Scale({ label, labelHidden = false, hint, low, high, value, onChange }) {
   const labelId = useId();
   const hintId = useId();
   const buttons = useRef([]);
@@ -19,12 +20,12 @@ export function Scale({ label, hint, low, high, value, onChange }) {
   };
 
   return (
-    <div className="cata-scale">
-      <p id={labelId} className="cata-scale-label">
+    <div className="cata-scale cata-scale--beans">
+      <p id={labelId} className={labelHidden ? "g-visually-hidden" : "cata-scale-label"}>
         {label}
       </p>
       {hint && (
-        <p id={hintId} className="cata-hint">
+        <p id={hintId} className="cata-step-hint">
           {hint}
         </p>
       )}
@@ -40,7 +41,7 @@ export function Scale({ label, hint, low, high, value, onChange }) {
               aria-checked={checked}
               aria-label={[n, i === 0 ? low : i === VALUES.length - 1 ? high : null].filter(Boolean).join(", ")}
               tabIndex={checked || (value == null && i === 0) ? 0 : -1}
-              className={`cata-dot${value != null && n <= value ? " is-on" : ""}`}
+              className={`cata-bean${value != null && n <= value ? " is-on" : ""}`}
               onClick={() => onChange(checked ? null : n)}
               onKeyDown={(e) => move(e, i)}
             />

@@ -15,6 +15,7 @@ import { coffeeLocked, coffeeOpen, guestScreen, onlyYours, ownNote, reconcile, l
 import { createSaveQueue } from "../src/cata/save-queue.js";
 import { barsFor, roomScreen, roomKey, peopleInside, readyCount } from "../src/cata/room-logic.js";
 import { qrModules } from "../src/cata/qr.js";
+import { STEPS, DONE, firstStep } from "../src/cata/sheet-steps.js";
 
 const KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
 const ILLUSTRATIONS = readdirSync(new URL("../../../guates-design-system/assets/Illustrations/", import.meta.url))
@@ -65,6 +66,21 @@ test("coffee colours are approved pairs", async () => {
     assert.ok(pairs.some((p) => p.ink === look.ink), `${look.tone} / ${look.ink}`);
     assert.ok(pairs.some((p) => p.ink === look.artInk), `${look.tone} / ${look.artInk}`);
   }
+});
+
+test("a guest who is done comes back to the done screen", () => {
+  assert.equal(firstStep({ ...EMPTY, done: true }), "done");
+  assert.equal(firstStep(EMPTY), 0);
+});
+
+test("step colours are approved pairs", async () => {
+  globalThis.window = globalThis;
+  globalThis.React = (await import("react")).default;
+  await import("../../../guates-design-system/components/bundle.js");
+  const approved = (ground, ink) => window.Guates.textPairs[ground].some((p) => p.ink === ink);
+  for (const step of STEPS) assert.ok(approved(step.ground, step.ink), `${step.key}: ${step.ground} / ${step.ink}`);
+  assert.ok(approved(DONE.ground, DONE.ink), `done: ${DONE.ground} / ${DONE.ink}`);
+  assert.ok(approved(DONE.ground, DONE.accent), `done: ${DONE.ground} / ${DONE.accent}`);
 });
 
 test("reveal band meets large text and the body meets body text", async () => {

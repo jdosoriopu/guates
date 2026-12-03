@@ -1,0 +1,193 @@
+/* Phone sheet: one step at a time, each a full-bleed block in its own ground and ink (sheet-steps.js). */
+.cata-main:has(> .cata-step) {
+  max-width: none;
+  padding: 0;
+}
+.cata-main:has(> .cata-step) > .cata-notice {
+  margin: 0;
+  border-radius: 0;
+}
+
+.cata-step {
+  --focus-ring: 0 0 0 2px var(--step-ground), 0 0 0 4px var(--step-ink);
+  --gutter: max(var(--space-4), calc((100% - 40rem) / 2));
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--step-ground);
+  color: var(--step-ink);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.cata-step-top,
+.cata-step-slide,
+.cata-step-actions {
+  padding-inline: var(--gutter);
+}
+
+.cata-step-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+}
+.cata-step-count {
+  margin: 0;
+  font: 500 14px/20px var(--font-sans);
+}
+.cata-progress {
+  display: flex;
+  gap: var(--space-1);
+}
+.cata-progress-part {
+  width: 24px;
+  height: 8px;
+  border: 2px solid var(--step-ink);
+  border-radius: var(--radius-pill);
+}
+.cata-progress-part.is-on {
+  background: var(--step-ink);
+}
+
+.cata-step-slide {
+  flex: 1;
+  padding-block: var(--space-6) var(--space-4);
+}
+.cata-hand {
+  margin: 0 0 var(--space-1);
+  font: 400 24px/28px var(--font-brush);
+}
+.cata-step-question {
+  margin: 0 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  font: 500 28px/34px var(--font-slab);
+}
+.cata-step-hint {
+  margin: 0 0 var(--space-3);
+  font-size: 15px;
+}
+
+.cata-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.cata-chip {
+  min-height: 44px;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-4);
+  border: 2px solid currentColor;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: inherit;
+  font: 500 16px/20px var(--font-sans);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.cata-chip[aria-pressed="true"] {
+  background: var(--step-ink);
+  color: var(--step-ground);
+}
+
+.cata-scale {
+  margin: 0 0 var(--space-4);
+}
+.cata-scale-row {
+  display: flex;
+  justify-content: space-between;
+  max-width: 20rem;
+}
+.cata-scale-ends {
+  display: flex;
+  justify-content: space-between;
+  max-width: 20rem;
+  margin: var(--space-1) 0 0;
+  font-size: 14px;
+}
+/* Each bean is the grano-tostion master used as a mask over the step's ink: faint when off, solid when on. */
+.cata-bean {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.cata-bean::after {
+  content: "";
+  position: absolute;
+  inset: 6px 9px;
+  background: currentColor;
+  opacity: 0.5;
+  -webkit-mask: url("../../../../guates-design-system/assets/Ornaments/grano-tostion.svg") center / contain no-repeat;
+  mask: url("../../../../guates-design-system/assets/Ornaments/grano-tostion.svg") center / contain no-repeat;
+  transition: opacity 120ms ease;
+}
+.cata-bean.is-on::after {
+  opacity: 1;
+}
+
+.cata-step .cata-textarea {
+  margin-top: var(--space-1);
+}
+
+.cata-step-done {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.cata-done-art {
+  display: block;
+  margin-bottom: var(--space-4);
+}
+.cata-step--done .cata-hand {
+  color: var(--luz-de-manana);
+}
+
+/* The action stays on screen however long the step runs. */
+.cata-step-actions {
+  position: sticky;
+  bottom: 0;
+  padding-block: var(--space-2) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  background: var(--step-ground);
+}
+.cata-status {
+  min-height: 20px;
+  margin: 0 0 var(--space-2);
+  font-size: 14px;
+  line-height: 20px;
+  color: inherit;
+}
+.cata-step-buttons {
+  display: flex;
+  gap: var(--space-3);
+}
+.cata-btn {
+  flex: 1;
+  min-height: 48px;
+  padding: var(--space-3) var(--space-4);
+  border: 2px solid var(--step-ink);
+  border-radius: var(--radius-pill);
+  font: 700 16px/20px var(--font-sans);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.cata-btn--primary {
+  background: var(--step-ink);
+  color: var(--step-ground);
+}
+.cata-btn--secondary {
+  background: transparent;
+  color: var(--step-ink);
+}
+.cata-btn:disabled {
+  background: transparent;
+  color: var(--step-ink);
+  border-style: dashed;
+  cursor: not-allowed;
+}
