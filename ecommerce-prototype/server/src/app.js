@@ -1,6 +1,7 @@
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
 import { equipoRoutes } from "./equipo-routes.js";
+import { createCata } from "./cata.js";
 import { setOwner } from "./auth.js";
 import { CatalogUnavailable } from "./catalog.js";
 import { listPlaces, placeByCode } from "./places.js";
@@ -25,7 +26,8 @@ function loggerOptions(logger) {
   };
 }
 
-export function buildApp(deps) {
+export function buildApp(baseDeps) {
+  const deps = { ...baseDeps, cata: baseDeps.cata ?? createCata({ db: baseDeps.db, catalog: baseDeps.catalog, now: baseDeps.now }) };
   const app = Fastify({ logger: loggerOptions(deps.logger), trustProxy: deps.config.trustProxy ? "127.0.0.1" : false });
   app.decorate("deps", deps);
 

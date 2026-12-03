@@ -2,6 +2,8 @@ import { COOKIE, SESSION_MS, checkCredentials, createSession, destroySession, cr
 import { OrderError } from "./orders.js";
 import { listPlaces, placeByCode } from "./places.js";
 import { CatalogUnavailable } from "./catalog.js";
+import { CataError } from "./cata.js";
+import { cataHostRoutes } from "./cata-host-routes.js";
 
 const CONTENT_KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
 const MAX_RATES = 2000;
@@ -31,7 +33,7 @@ function parseSettings(body) {
 }
 
 export async function equipoRoutes(app) {
-  const { db, orders, catalog, config } = app.deps;
+  const { db, orders, catalog, config, cata } = app.deps;
   const now = app.deps.now ?? Date.now;
   const limiter = createLoginLimiter();
   const requireOwner = requireOwnerFor({ db, now });
@@ -40,6 +42,7 @@ export async function equipoRoutes(app) {
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof OrderError) return reply.code(err.status).send({ error: err.message });
     if (err instanceof Invalid) return reply.code(422).send({ error: err.message });
+    if (err instanceof CataError) return reply.code(err.status).send({ error: err.message, code: err.code });
     if (err instanceof CatalogUnavailable) return reply.code(503).send({ error: "No pudimos consultar el catálogo." });
     throw err;
   });
@@ -134,5 +137,7 @@ export async function equipoRoutes(app) {
       ).run(endpoint, keys.p256dh, keys.auth, new Date(now()).toISOString());
       return reply.code(201).send({ ok: true });
     });
+
+    cataHostRoutes(guarded, { cata });
   });
 }

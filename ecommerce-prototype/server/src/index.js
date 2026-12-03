@@ -10,6 +10,7 @@ import webpush from "web-push";
 import { createNotifier, pushChannel, emailChannel } from "./notify.js";
 import { buildApp } from "./app.js";
 import { createMailer } from "./mail.js";
+import { createCata } from "./cata.js";
 
 let config;
 try {
@@ -27,7 +28,8 @@ const wompi = createWompi({ config, fetch });
 const mailer = createMailer({ config, fetch });
 const notify = createNotifier({ channels: [pushChannel({ db, vapid: config.vapid, webpush }), emailChannel({ db, mailer, config })] });
 const orders = createOrders({ db, catalog, pulso, wompi, notify, mailer, config });
-const app = buildApp({ config, db, pulso, catalog, orders, wompi, logger: true });
+const cata = createCata({ db, catalog });
+const app = buildApp({ config, db, pulso, catalog, orders, wompi, cata, logger: true });
 app.log.info(describeMode(config));
 setInterval(() => orders.reconcile().catch((err) => app.log.error(err, "reconcile failed")), 5 * 60_000).unref();
 await app.listen({ port: config.port, host: "127.0.0.1" });

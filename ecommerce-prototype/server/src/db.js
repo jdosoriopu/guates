@@ -116,6 +116,57 @@ const MIGRATIONS = [
   // When the payment receipt reached the customer's inbox; null means not sent (yet).
   `ALTER TABLE orders ADD COLUMN receipt_sent_at TEXT;`,
   `ALTER TABLE orders ADD COLUMN customer_document TEXT;`,
+  `CREATE TABLE cata_sessions (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    room_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    date_text TEXT,
+    place_text TEXT,
+    status TEXT NOT NULL,
+    words TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE cata_coffees (
+    id INTEGER PRIMARY KEY,
+    session_id INTEGER NOT NULL REFERENCES cata_sessions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    category_key TEXT,
+    content_key TEXT,
+    variant_id TEXT,
+    name TEXT NOT NULL,
+    process TEXT,
+    guates_notes TEXT,
+    state TEXT NOT NULL,
+    opened_at TEXT,
+    revealed_at TEXT,
+    UNIQUE (session_id, position)
+  );
+  CREATE TABLE cata_guests (
+    id INTEGER PRIMARY KEY,
+    session_id INTEGER NOT NULL REFERENCES cata_sessions(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    joined_at TEXT NOT NULL
+  );
+  CREATE TABLE cata_answers (
+    guest_id INTEGER NOT NULL REFERENCES cata_guests(id) ON DELETE CASCADE,
+    coffee_id INTEGER NOT NULL REFERENCES cata_coffees(id) ON DELETE CASCADE,
+    words TEXT,
+    sweetness INTEGER,
+    acidity INTEGER,
+    body INTEGER,
+    liking INTEGER,
+    text TEXT,
+    done INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (guest_id, coffee_id)
+  );
+  CREATE INDEX cata_coffees_session ON cata_coffees(session_id);
+  CREATE INDEX cata_guests_session ON cata_guests(session_id);`,
 ];
 
 // Seeds run only on empty tables so owner edits are never overwritten.

@@ -1,0 +1,283 @@
+import crypto from "node:crypto";
+import { CatalogUnavailable } from "./catalog.js";
+
+export const DEFAULT_WORDS = ["chocolate", "panela", "caramelo", "miel", "frutos rojos", "frutas tropicales", "cítricos", "flores", "nueces", "vainilla", "especias", "pan tostado", "hierbas frescas", "vino"];
+export const CONTENT_KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
+
+// No 0/O or 1/I/L, so a code read aloud or off a screen can't be mistyped.
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const CODE_LENGTH = 6;
+const MAX = { sessionName: 80, date: 80, place: 80, coffees: 12, coffeeName: 60, notes: 280, word: 24 };
+const WORDS_RANGE = { min: 6, max: 24 };
+const COPY_SUFFIX = " (copia)";
+
+export class CataError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.name = "CataError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const invalid = (message) => new CataError(422, "invalid", message);
+const notFound = () => new CataError(404, "not_found", "No encontramos esta cata.");
+
+export function tastingName(raw) {
+  const name = String(raw ?? "")
+    .replace(/\s*\d+([.,]\d+)?\s*(g|gr|grs|kg|kl)\.?\s*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (/\p{Ll}/u.test(name)) return name;
+  return name.toLowerCase().replace(/(^|\s)(\p{L})/gu, (_, space, letter) => space + letter.toUpperCase());
+}
+
+function requiredText(value, max, { empty, tooLong }) {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) throw invalid(empty);
+  if (text.length > max) throw invalid(tooLong);
+  return text;
+}
+
+function optionalText(value, max, tooLong) {
+  if (value == null) return null;
+  if (typeof value !== "string") throw invalid(tooLong);
+  const text = value.trim();
+  if (text.length > max) throw invalid(tooLong);
+  return text || null;
+}
+
+const sessionName = (value) =>
+  requiredText(value, MAX.sessionName, { empty: "Ponle un nombre a la cata.", tooLong: `El nombre de la cata puede tener hasta ${MAX.sessionName} caracteres.` });
+
+function normalizeWords(words) {
+  if (!Array.isArray(words)) throw invalid("Agrega la lista de palabras.");
+  const seen = new Set();
+  const clean = [];
+  for (const raw of words) {
+    if (typeof raw !== "string") throw invalid("Cada palabra debe ser un texto.");
+    const word = raw.trim();
+    const key = word.toLocaleLowerCase("es");
+    if (!word || seen.has(key)) continue;
+    if (word.length > MAX.word) throw invalid(`Cada palabra puede tener hasta ${MAX.word} caracteres.`);
+    seen.add(key);
+    clean.push(word);
+  }
+  if (clean.length < WORDS_RANGE.min || clean.length > WORDS_RANGE.max) {
+    throw invalid(`La lista necesita entre ${WORDS_RANGE.min} y ${WORDS_RANGE.max} palabras distintas.`);
+  }
+  return clean;
+}
+
+const coffeeJson = (c) => ({
+  position: c.position,
+  source: c.source,
+  categoryKey: c.category_key,
+  contentKey: c.content_key,
+  variantId: c.variant_id,
+  name: c.name,
+  process: c.process,
+  guatesNotes: c.guates_notes,
+  state: c.state,
+});
+
+export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.randomBytes }) {
+  const stamp = () => new Date(now()).toISOString();
+
+  function tx(fn) {
+    db.exec("BEGIN");
+    try {
+      const result = fn();
+      db.exec("COMMIT");
+      return result;
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  // Rejection sampling keeps every character equally likely (256 is not a multiple of 31).
+  function newCode() {
+    const limit = 256 - (256 % CODE_ALPHABET.length);
+    let code = "";
+    while (code.length < CODE_LENGTH) {
+      for (const byte of randomBytes(CODE_LENGTH)) {
+        if (byte < limit && code.length < CODE_LENGTH) code += CODE_ALPHABET[byte % CODE_ALPHABET.length];
+      }
+    }
+    return code;
+  }
+
+  function insertSession({ name, date, place, words }) {
+    const at = stamp();
+    const roomKey = randomBytes(24).toString("base64url");
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const { lastInsertRowid } = db
+          .prepare("INSERT INTO cata_sessions (code, room_key, name, date_text, place_text, status, words, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'borrador', ?, 1, ?, ?)")
+          .run(newCode(), roomKey, name, date, place, JSON.stringify(words), at, at);
+        return Number(lastInsertRowid);
+      } catch (err) {
+        const collision = /UNIQUE constraint failed: cata_sessions\.code/.test(err.message);
+        if (!collision || attempt >= 9) throw err;
+      }
+    }
+  }
+
+  const sessionRow = (id) => {
+    const row = Number.isSafeInteger(Number(id)) ? db.prepare("SELECT * FROM cata_sessions WHERE id = ?").get(Number(id)) : undefined;
+    if (!row) throw notFound();
+    return row;
+  };
+  const coffeeRows = (id) => db.prepare("SELECT * FROM cata_coffees WHERE session_id = ? ORDER BY position").all(id);
+  const bump = (id) => db.prepare("UPDATE cata_sessions SET version = version + 1, updated_at = ? WHERE id = ?").run(stamp(), id);
+
+  const insertCoffee = (sessionId, position, c) =>
+    db
+      .prepare("INSERT INTO cata_coffees (session_id, position, source, category_key, content_key, variant_id, name, process, guates_notes, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente')")
+      .run(sessionId, position, c.source, c.categoryKey, c.contentKey, c.variantId, c.name, c.process, c.guatesNotes);
+
+  function detail(id) {
+    const s = sessionRow(id);
+    const coffees = coffeeRows(s.id).map(coffeeJson);
+    return {
+      id: s.id,
+      name: s.name,
+      date: s.date_text,
+      place: s.place_text,
+      status: s.status,
+      code: s.code,
+      roomKey: s.room_key,
+      words: JSON.parse(s.words),
+      version: s.version,
+      current: coffees.find((c) => c.state === "abierto")?.position ?? null,
+      coffees,
+      guests: [],
+    };
+  }
+
+  function list() {
+    return db
+      .prepare(
+        `SELECT s.id, s.name, s.date_text AS date, s.status, s.code,
+          (SELECT count(*) FROM cata_guests g WHERE g.session_id = s.id) AS guests,
+          (SELECT count(*) FROM cata_coffees c WHERE c.session_id = s.id) AS coffees
+        FROM cata_sessions s ORDER BY s.created_at DESC, s.id DESC`,
+      )
+      .all()
+      .map((r) => ({ ...r }));
+  }
+
+  function create(body) {
+    const id = insertSession({
+      name: sessionName(body?.name),
+      date: optionalText(body?.date, MAX.date, `La fecha puede tener hasta ${MAX.date} caracteres.`),
+      place: optionalText(body?.place, MAX.place, `El lugar puede tener hasta ${MAX.place} caracteres.`),
+      words: DEFAULT_WORDS,
+    });
+    return detail(id);
+  }
+
+  // Catalog coffees are snapshotted, so a saved session keeps working when Pulso is down or the product leaves the store.
+  async function resolveCoffees(sessionId, coffees) {
+    if (!Array.isArray(coffees)) throw invalid("Agrega la lista de cafés.");
+    if (coffees.length > MAX.coffees) throw invalid(`Una cata puede tener hasta ${MAX.coffees} cafés.`);
+
+    let variants = null;
+    if (coffees.some((c) => c?.source === "catalogo")) {
+      try {
+        const { categories } = await catalog.get({ fresh: true });
+        variants = new Map(categories.flatMap((cat) => cat.variants.map((v) => [v.id, { cat, v }])));
+      } catch (err) {
+        if (!(err instanceof CatalogUnavailable)) throw err;
+      }
+    }
+    const stored = new Map(coffeeRows(sessionId).filter((c) => c.variant_id).map((c) => [c.variant_id, c]));
+
+    return coffees.map((c) => {
+      const name = requiredText(c?.name, MAX.coffeeName, { empty: "Cada café necesita un nombre.", tooLong: `El nombre de cada café puede tener hasta ${MAX.coffeeName} caracteres.` });
+      const guatesNotes = optionalText(c.guatesNotes, MAX.notes, `Las notas de Guates pueden tener hasta ${MAX.notes} caracteres.`);
+
+      if (c.source === "otro") {
+        const contentKey = c.contentKey ?? null;
+        if (contentKey !== null && !CONTENT_KEYS.includes(contentKey)) throw invalid("Elige una de las fichas disponibles.");
+        return { source: "otro", categoryKey: null, contentKey, variantId: null, name, process: null, guatesNotes };
+      }
+      if (c.source !== "catalogo") throw invalid("Cada café debe ser del catálogo u otro café.");
+
+      if (!variants) {
+        const prev = stored.get(c.variantId);
+        if (!prev) throw new CataError(503, "catalog_unavailable", "No pudimos consultar el catálogo. Intenta de nuevo o agrega el café como \"Otro café\".");
+        return { source: "catalogo", categoryKey: prev.category_key, contentKey: prev.content_key, variantId: prev.variant_id, name, process: prev.process, guatesNotes };
+      }
+      const found = variants.get(c.variantId);
+      if (!found) throw invalid("Uno de los cafés ya no está en el catálogo.");
+      return { source: "catalogo", categoryKey: found.cat.key, contentKey: found.cat.content, variantId: found.v.id, name, process: found.v.process, guatesNotes };
+    });
+  }
+
+  async function update(id, body) {
+    const s = sessionRow(id);
+    if (s.status !== "borrador") throw new CataError(409, "not_draft", "Esta cata ya empezó y no se puede editar.");
+    const name = sessionName(body?.name);
+    const date = optionalText(body?.date, MAX.date, `La fecha puede tener hasta ${MAX.date} caracteres.`);
+    const place = optionalText(body?.place, MAX.place, `El lugar puede tener hasta ${MAX.place} caracteres.`);
+    const words = normalizeWords(body?.words);
+    const coffees = await resolveCoffees(s.id, body?.coffees);
+
+    tx(() => {
+      db.prepare("UPDATE cata_sessions SET name = ?, date_text = ?, place_text = ?, words = ? WHERE id = ?").run(name, date, place, JSON.stringify(words), s.id);
+      db.prepare("DELETE FROM cata_coffees WHERE session_id = ?").run(s.id);
+      coffees.forEach((c, i) => insertCoffee(s.id, i + 1, c));
+      bump(s.id);
+    });
+    return detail(s.id);
+  }
+
+  function duplicate(id) {
+    const s = sessionRow(id);
+    const copyId = tx(() => {
+      const newId = insertSession({
+        name: s.name.slice(0, MAX.sessionName - COPY_SUFFIX.length) + COPY_SUFFIX,
+        date: s.date_text,
+        place: s.place_text,
+        words: JSON.parse(s.words),
+      });
+      for (const c of coffeeRows(s.id)) {
+        insertCoffee(newId, c.position, { source: c.source, categoryKey: c.category_key, contentKey: c.content_key, variantId: c.variant_id, name: c.name, process: c.process, guatesNotes: c.guates_notes });
+      }
+      return newId;
+    });
+    return detail(copyId);
+  }
+
+  function remove(id) {
+    const s = sessionRow(id);
+    db.prepare("DELETE FROM cata_sessions WHERE id = ?").run(s.id);
+  }
+
+  async function options() {
+    let categories;
+    try {
+      ({ categories } = await catalog.get({ fresh: true }));
+    } catch (err) {
+      if (!(err instanceof CatalogUnavailable)) throw err;
+      return { categories: [], contentKeys: CONTENT_KEYS, catalogAvailable: false };
+    }
+    return {
+      categories: categories.map(({ key, name, content, variants }) => {
+        const groups = new Map();
+        for (const v of variants) {
+          const tasting = tastingName(v.name);
+          const group = `${tasting}|${v.process}`;
+          if (!groups.has(group)) groups.set(group, { variantId: v.id, name: tasting, process: v.process });
+        }
+        return { key, name, content, coffees: [...groups.values()] };
+      }),
+      contentKeys: CONTENT_KEYS,
+      catalogAvailable: true,
+    };
+  }
+
+  return { list, create, detail, update, duplicate, remove, options };
+}
