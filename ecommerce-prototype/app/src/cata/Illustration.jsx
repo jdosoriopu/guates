@@ -14,7 +14,7 @@ const SOURCES = {
   perezoso: () => import("../../../../guates-design-system/assets/Illustrations/ilustracion-perezoso.svg?raw"),
 };
 
-const recolour = (svg) => svg.replace(/(<svg\b[^>]*?\s)fill="#[0-9a-fA-F]{3,8}"/, '$1fill="currentColor"');
+export const recolour = (svg) => svg.replace(/(<svg\b[^>]*?\s)fill="#[0-9a-fA-F]{3,8}"/, '$1fill="currentColor"');
 
 export function Illustration({ name, color, size = 160, title }) {
   const [markup, setMarkup] = useState(null);

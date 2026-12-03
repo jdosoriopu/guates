@@ -138,3 +138,75 @@ test("a removed guest is told and can come back", async ({ page, browser }) => {
   await expect(guest.getByText("Listo. Puedes cambiar tus respuestas")).toHaveCount(0);
   await guest.context().close();
 });
+
+async function newScreen(browser) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL: test.info().project.use.baseURL, reducedMotion: "reduce" });
+  return context.newPage();
+}
+
+const qr = (page) => page.getByRole("img", { name: "Código QR para entrar a la cata" });
+
+test("the room screen follows the evening and never shows a hidden coffee", async ({ page, browser }) => {
+  const { code, roomKey, h } = await openCata(page);
+  const room = await newScreen(browser);
+
+  await room.goto(`/cata/${code}/pantalla?k=${encodeURIComponent(roomKey)}`);
+  await expect(heading(room)).toHaveText("Cata de prueba");
+  await expect(qr(room)).toBeVisible();
+  await expect(room.getByText(`${new URL(test.info().project.use.baseURL).host}/cata/${code}`, { exact: true })).toBeVisible();
+  await expect(room.getByText(code, { exact: true })).toBeVisible();
+  await expect(room.getByText("0 personas dentro")).toBeVisible();
+  await expect(room).toHaveURL(new RegExp(`/cata/${code}/pantalla$`));
+
+  await room.reload();
+  await expect(heading(room)).toHaveText("Cata de prueba");
+
+  const ana = await joinAs(browser, code, "Ana");
+  await expect(room.getByText("1 persona dentro")).toBeVisible();
+
+  await h.abrirCafe(1);
+  await expect(heading(room)).toHaveText("Café 1 de 2");
+  await expect(room.getByText("Probando…")).toBeVisible();
+  await expect(room.getByText("0 de 1 listos")).toBeVisible();
+  await expect(room.locator("body")).not.toContainText("Geisha");
+  await expect(room.locator("body")).not.toContainText("El Elegante");
+  await expect(qr(room)).toBeVisible();
+
+  await expect(heading(ana)).toHaveText("Café 1 de 2");
+  await ana.getByRole("button", { name: "chocolate" }).click();
+  await ana.getByRole("button", { name: "Listo" }).click();
+  await expect(room.getByText("1 de 1 listos")).toBeVisible();
+
+  await h.revelar(1);
+  await expect(heading(room)).toHaveText("Café 1 era…");
+  await expect(room.locator("main")).toContainText("El Elegante");
+  await expect(room.locator("main")).toContainText("Geisha Feria");
+  await expect(room.locator("body")).not.toContainText("Ana");
+
+  await h.terminar();
+  await expect(room.getByText("Gracias por catar con Guates")).toBeVisible();
+  await expect(room.getByText("Donde empieza otro mapa del café")).toBeVisible();
+  await ana.context().close();
+  await room.context().close();
+});
+
+test("the room screen without its key shows nothing", async ({ page, browser }) => {
+  const { code } = await openCata(page, "Cata sin llave");
+  const room = await newScreen(browser);
+  await room.goto(`/cata/${code}/pantalla?k=mala`);
+  await expect(heading(room)).toHaveText("No encontramos esta cata.");
+  await expect(qr(room)).toHaveCount(0);
+  await expect(room.locator("body")).not.toContainText("Cata sin llave");
+  await room.context().close();
+});
+
+test("deleting the cata stops the room screen", async ({ page, browser }) => {
+  const { id, code, roomKey } = await openCata(page, "Cata que se borra");
+  const room = await newScreen(browser);
+  await room.goto(`/cata/${code}/pantalla?k=${encodeURIComponent(roomKey)}`);
+  await expect(heading(room)).toHaveText("Cata que se borra");
+  expect((await page.request.delete(`/api/equipo/catas/${id}`)).status()).toBe(204);
+  await expect(heading(room)).toHaveText("No encontramos esta cata.");
+  await expect(qr(room)).toHaveCount(0);
+  await room.context().close();
+});

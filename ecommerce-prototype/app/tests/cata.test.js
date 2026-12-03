@@ -9,6 +9,8 @@ import { createPoller } from "../src/cata/poller.js";
 import { ApiError, cataApi } from "../src/cata/api.js";
 import { guestScreen, reconcile, leaveCata, nameStore } from "../src/cata/guest-logic.js";
 import { createSaveQueue } from "../src/cata/save-queue.js";
+import { roomScreen, roomKey, peopleInside, readyCount } from "../src/cata/room-logic.js";
+import { qrModules } from "../src/cata/qr.js";
 
 const KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
 const ILLUSTRATIONS = readdirSync(new URL("../../../guates-design-system/assets/Illustrations/", import.meta.url))
@@ -566,4 +568,46 @@ test("with nothing in flight or scheduled, a dirty open draft is sent and a clea
   await settle();
   assert.equal(n, 1);
   assert.equal(q.statuses.at(-1).status, "saved");
+});
+
+const roomState = (over = {}) => ({ session: { status: "abierta", total: 2, code: "ABC234", name: "Cata" }, guests: 0, current: null, reveal: null, ...over });
+
+test("the room screen picks its view from the room state", () => {
+  assert.equal(roomScreen(roomState({ session: { status: "borrador" } })), "waiting");
+  assert.equal(roomScreen(roomState()), "waiting");
+  assert.equal(roomScreen(roomState({ current: { position: 1, state: "abierto", done: 0 } })), "tasting");
+  assert.equal(roomScreen(roomState({ current: { position: 1, state: "revelado", done: 0 }, reveal: { position: 1 } })), "reveal");
+  assert.equal(roomScreen(roomState({ session: { status: "terminada" }, current: { position: 2, state: "revelado" }, reveal: { position: 2 } })), "over");
+});
+
+test("the room counts read in Spanish", () => {
+  assert.equal(peopleInside(0), "0 personas dentro");
+  assert.equal(peopleInside(1), "1 persona dentro");
+  assert.equal(peopleInside(12), "12 personas dentro");
+  assert.equal(readyCount(0, 1), "0 de 1 listos");
+  assert.equal(readyCount(3, 7), "3 de 7 listos");
+});
+
+test("the room key is read once from the address and then kept for this tab", () => {
+  const storage = fakeStorage();
+  assert.equal(roomKey({ storage, code: "ABC234", fromUrl: "KEY" }), "KEY");
+  assert.equal(roomKey({ storage, code: "ABC234", fromUrl: "" }), "KEY");
+  assert.equal(roomKey({ storage, code: "XYZ789", fromUrl: "" }), "");
+  assert.equal(roomKey({ storage, code: "ABC234", fromUrl: "OTRA" }), "OTRA");
+  assert.equal(roomKey({ storage: null, code: "ABC234", fromUrl: "" }), "");
+});
+
+test("the QR has a four-module quiet zone around a readable code", () => {
+  const { size, dark } = qrModules("http://127.0.0.1:4174/cata/ABC234");
+  const inner = size - 8;
+  assert.ok(inner >= 21 && (inner - 17) % 4 === 0, `inner size ${inner}`);
+  for (let i = 0; i < size; i++) {
+    for (const j of [0, 1, 2, 3, size - 4, size - 3, size - 2, size - 1]) {
+      assert.equal(dark(i, j), false);
+      assert.equal(dark(j, i), false);
+    }
+  }
+  // The finder pattern's corner module sits just inside the quiet zone.
+  assert.equal(dark(4, 4), true);
+  assert.equal(dark(4, size - 5), true);
 });

@@ -281,13 +281,146 @@ h2:focus-visible {
 .cata-own-text {
   font-style: italic;
 }
+
+/* Room screen: landscape, read from across a room, Crema ground with Café de origen ink. */
+.cata-main--room {
+  max-width: none;
+  min-height: 100vh;
+  padding: clamp(24px, 4vw, 72px);
+  font-size: clamp(18px, 1.8vw, 32px);
+  line-height: 1.35;
+}
+.cata-room {
+  min-height: calc(100vh - 2 * clamp(24px, 4vw, 72px));
+  color: var(--cafe-de-origen);
+}
+.cata-room p {
+  margin: 0 0 var(--space-3);
+}
+.cata-room-title {
+  margin: 0 0 var(--space-4);
+  font: 500 clamp(40px, 5.5vw, 104px) / 1.08 var(--font-slab);
+}
+.cata-room-lead {
+  font-size: clamp(24px, 2.6vw, 48px);
+}
+.cata-room-session {
+  font: 500 clamp(24px, 2.4vw, 44px) / 1.2 var(--font-slab);
+}
+.cata-room-count {
+  font: 700 clamp(28px, 3.2vw, 60px) / 1.2 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.cata-room-address {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.cata-room-code {
+  font: 600 1.4em/1 var(--font-sans);
+  letter-spacing: 0.08em;
+}
+.cata-room-hand {
+  font: 400 clamp(32px, 4vw, 72px) / 1.2 var(--font-brush);
+}
+/* The alternativo wordmark keeps its 48px minimum and a protection area of a quarter of its height. */
+.cata-room-logo {
+  --logo-h: clamp(48px, 9vh, 112px);
+  display: block;
+  box-sizing: content-box;
+  height: var(--logo-h);
+  aspect-ratio: 267.25 / 73.5;
+  padding: calc(var(--logo-h) / 4);
+  margin: calc(var(--logo-h) / -4) 0 var(--space-4) calc(var(--logo-h) / -4);
+  color: var(--cafe-de-origen);
+}
+.cata-room-logo svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.cata-qr {
+  display: block;
+  flex: none;
+  border-radius: var(--radius-md);
+}
+.cata-room--waiting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(24px, 5vw, 96px);
+}
+.cata-room--tasting {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.cata-room--tasting .cata-room-title {
+  font-size: clamp(56px, 9vw, 168px);
+}
+.cata-room-corner {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  font-size: clamp(14px, 1.2vw, 22px);
+}
+.cata-room-corner .cata-qr {
+  margin-bottom: var(--space-2);
+}
+.cata-room-corner p {
+  margin: 0;
+}
+.cata-room--over {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.cata-room--over .cata-room-logo {
+  margin: 0 0 var(--space-4);
+}
+
+/* The room reveal puts the band and the group side by side; the phone keeps them stacked. */
+.cata-reveal--room {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  margin: 0;
+  font-size: clamp(18px, 1.6vw, 30px);
+}
 .cata-reveal--room .cata-reveal-band,
 .cata-reveal--room .cata-reveal-body {
-  padding: var(--space-12);
+  padding: clamp(24px, 3vw, 64px);
+}
+.cata-reveal--room .cata-reveal-kicker {
+  font-size: clamp(24px, 2.4vw, 44px);
+  line-height: 1.2;
 }
 .cata-reveal--room .cata-reveal-name {
-  font-size: 64px;
-  line-height: 68px;
+  font-size: clamp(40px, 4.6vw, 88px);
+  line-height: 1.08;
+}
+.cata-reveal--room .cata-reveal-personality {
+  font-size: clamp(24px, 2vw, 40px);
+  line-height: 1.25;
+}
+.cata-reveal--room .cata-h3 {
+  font-size: clamp(20px, 1.8vw, 34px);
+  line-height: 1.25;
+}
+.cata-reveal--room .cata-averages dt {
+  font-size: 0.8em;
+}
+.cata-reveal--room .cata-averages dd {
+  font-size: 1.4em;
+  line-height: 1.2;
+}
+.cata-reveal--room .cata-bar {
+  height: 0.6em;
 }
 
 @media (prefers-reduced-motion: reduce) {
