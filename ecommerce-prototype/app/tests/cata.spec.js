@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { FERIA_ID } from "./helpers.js";
-import { OWNER, login, createCata, host, join, joinAs, newPhone } from "./cata-helpers.js";
+import { OWNER, login, createCata, host, join, joinAs, newPhone, recordCata, blindViolations, coffeeStates } from "./cata-helpers.js";
 
 const ELEGANTE = { source: "catalogo", variantId: FERIA_ID, name: "Geisha Feria", guatesNotes: "Jazmín y miel" };
 const SORPRESA = { source: "otro", name: "Lote sorpresa" };
@@ -428,51 +428,19 @@ test("a slow save locks the draft until the server answers", async ({ page }) =>
   expect(saved.name).toBe("Cata lenta, primera");
 });
 
-// Every /api/cata/ response is tagged with the phase in which it arrived; its body read is kept as a promise
-// and awaited before any check on that phase, so a slow or failed read cannot slip past.
-function recordCata(page, phase) {
-  const responses = [];
-  const requests = [];
-  page.on("request", (req) => requests.push(req.url()));
-  page.on("response", (res) => {
-    const url = new URL(res.url());
-    if (!url.pathname.startsWith("/api/cata/")) return;
-    const read = res.status() === 204 ? Promise.resolve({ body: "" }) : res.text().then((body) => ({ body }), (error) => ({ error }));
-    responses.push({ phase: phase.now, status: res.status(), path: url.pathname, read });
-  });
-  return {
-    requests,
-    async bodies(...phases) {
-      const picked = responses.filter((r) => phases.length === 0 || phases.includes(r.phase));
-      const read = await Promise.all(picked.map(async (r) => ({ ...r, ...(await r.read) })));
-      for (const r of read) expect(r.error, `${r.status} ${r.path}`).toBeUndefined();
-      return read;
-    },
-  };
-}
-
-async function expectBlind(recorder, phase, feed, secrets) {
-  const bodies = await recorder.bodies(phase);
-  expect(bodies.filter((r) => r.status === 200 && r.path.endsWith(feed)).length, `200 ${feed} bodies in ${phase}`).toBeGreaterThan(0);
-  const all = bodies.map((r) => r.body).join("\n");
-  for (const secret of secrets) expect(all, `${secret} in ${phase}`).not.toContain(secret);
-}
-
 const bar = (page, word) =>
   page.getByRole("region", { name: /^Lo que encontró el grupo/ }).getByRole("listitem").filter({ hasText: word });
 
 test("one host, two guests, a late guest and the room screen", async ({ page, browser }) => {
   const ANA_TEXT = "Como un bocadillo con queso";
   const BETO_TEXT = "Sabe a la finca de mi abuelo";
-  const COFFEE_1 = ['"identity"', "Geisha", "el_elegante", "Jazmín"];
-  const COFFEE_2 = ["Lote sorpresa", "perezoso"];
-  const phase = { now: "before" };
+  const SECRETS = { 1: ["Geisha", "el_elegante", "Jazmín"], 2: ["Lote sorpresa", "perezoso"] };
 
   const { code, roomKey, h } = await openCata(page, "Cata de la noche");
   const ana = await newPhone(browser);
   const room = await newScreen(browser);
-  const anaLog = recordCata(ana, phase);
-  const roomLog = recordCata(room, phase);
+  const anaLog = recordCata(ana);
+  const roomLog = recordCata(room);
   await join(ana, code, "Ana");
   const beto = await joinAs(browser, code, "Beto");
   await room.goto(`/cata/${code}/pantalla#k=${encodeURIComponent(roomKey)}`);
@@ -489,10 +457,6 @@ test("one host, two guests, a late guest and the room screen", async ({ page, br
   await beto.getByRole("button", { name: "Listo" }).click();
   await expect(room.getByText("2 de 2 listos")).toBeVisible();
 
-  await expectBlind(anaLog, "before", "/state", [...COFFEE_1, ...COFFEE_2]);
-  await expectBlind(roomLog, "before", "/room", [...COFFEE_1, ...COFFEE_2]);
-
-  phase.now = "between";
   await h.revelar(1);
   for (const screen of [ana, beto, room]) {
     await expect(heading(screen)).toHaveText("Café 1 era…");
@@ -522,12 +486,6 @@ test("one host, two guests, a late guest and the room screen", async ({ page, br
   await beto.getByRole("button", { name: "panela" }).click();
   await expect(beto.getByText("Sin conexión, lo guardamos en tu teléfono")).toBeVisible();
 
-  await expectBlind(anaLog, "between", "/state", COFFEE_2);
-  await expectBlind(roomLog, "between", "/room", COFFEE_2);
-  // The recorder really sees the bodies: coffee 1's identity arrived once it was revealed.
-  expect((await anaLog.bodies("between")).map((r) => r.body).join("\n")).toContain("Geisha");
-
-  phase.now = "after";
   await h.revelar(2);
   await h.terminar();
   await beto.context().setOffline(false);
@@ -545,11 +503,27 @@ test("one host, two guests, a late guest and the room screen", async ({ page, br
   await expect(ana.getByRole("article", { name: "Café 1 era…" })).toContainText("Geisha Feria");
   await expect(ana.getByRole("article", { name: "Café 2 era…" })).toContainText("caramelo");
 
-  const anaBodies = (await anaLog.bodies()).map((r) => r.body).join("\n");
-  expect(anaBodies).toContain(ANA_TEXT);
-  expect(anaBodies).not.toContain(BETO_TEXT);
-  const roomBodies = (await roomLog.bodies()).map((r) => r.body).join("\n");
-  for (const secret of ["Ana", "Beto", ANA_TEXT, BETO_TEXT]) expect(roomBodies, secret).not.toContain(secret);
+  // Every body is judged on its own, once nothing more can arrive, so no timing can hide one.
+  const anaBodies = await anaLog.settle();
+  const roomBodies = await roomLog.settle();
+  for (const r of [...anaBodies, ...roomBodies]) expect(blindViolations(r.body, SECRETS), `${r.status} ${r.path}: ${r.body}`).toEqual([]);
+
+  const states = (bodies) => bodies.filter((r) => r.status === 200).map((r) => coffeeStates(JSON.parse(r.body)));
+  const seen = (bodies, wanted) => states(bodies).some((m) => Object.entries(wanted).every(([p, state]) => m.get(Number(p))?.state === state));
+  expect(seen(anaBodies, { 1: "abierto" }), "Ana: café 1 abierto").toBe(true);
+  expect(seen(anaBodies, { 1: "revelado", 2: "abierto" }), "Ana: café 1 revelado, café 2 abierto").toBe(true);
+  expect(seen(roomBodies, { 1: "abierto" }), "sala: café 1 abierto").toBe(true);
+  expect(seen(roomBodies, { 1: "revelado" }), "sala: café 1 revelado (café 2 aún pendiente)").toBe(true);
+  expect(seen(roomBodies, { 2: "abierto" }), "sala: café 2 abierto").toBe(true);
+  for (const bodies of [anaBodies, roomBodies]) {
+    expect(states(bodies).some((m) => m.get(1)?.state === "revelado" && m.get(1).identity?.name === "Geisha Feria"), "identidad revelada presente").toBe(true);
+  }
+
+  const anaText = anaBodies.map((r) => r.body).join("\n");
+  expect(anaText).toContain(ANA_TEXT);
+  expect(anaText).not.toContain(BETO_TEXT);
+  const roomText = roomBodies.map((r) => r.body).join("\n");
+  for (const secret of ["Ana", "Beto", ANA_TEXT, BETO_TEXT]) expect(roomText, secret).not.toContain(secret);
   expect(roomLog.requests.length).toBeGreaterThan(0);
   for (const url of roomLog.requests) expect(new URL(url).searchParams.has("k"), url).toBe(false);
 

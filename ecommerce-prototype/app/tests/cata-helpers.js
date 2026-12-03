@@ -52,3 +52,67 @@ export async function join(page, code, name) {
   await expect(page.getByText(`Ya estás dentro, ${name}.`)).toBeVisible();
   return page;
 }
+
+// What each body itself says about the coffees: guests get every coffee, the room only its current one.
+export function coffeeStates(body) {
+  if (Array.isArray(body?.coffees)) return new Map(body.coffees.map((c) => [c.position, c]));
+  if (body?.current) {
+    const entry = { position: body.current.position, state: body.current.state };
+    if (body.reveal?.position === body.current.position) entry.identity = body.reveal.identity;
+    return new Map([[entry.position, entry]]);
+  }
+  return new Map();
+}
+
+// The blind rule, judged on one body alone: a coffee's secrets may appear only once that same body
+// reports the coffee as revealed or the session as finished. Returns the broken rules, empty when blind.
+export function blindViolations(text, secretsByPosition) {
+  if (text === "") return [];
+  const body = JSON.parse(text);
+  const finished = body?.session?.status === "terminada";
+  const states = coffeeStates(body);
+  const problems = [];
+  let anyRevealed = finished;
+  for (const [position, secrets] of Object.entries(secretsByPosition).map(([p, s]) => [Number(p), s])) {
+    const coffee = states.get(position);
+    if (finished || coffee?.state === "revelado") {
+      anyRevealed = true;
+      continue;
+    }
+    for (const secret of secrets) if (text.includes(secret)) problems.push(`café ${position} oculto pero aparece ${secret}`);
+    if (coffee && "identity" in coffee) problems.push(`café ${position} oculto pero trae identity`);
+  }
+  if (!anyRevealed && text.includes('"identity"')) problems.push('ningún café revelado pero aparece "identity"');
+  return problems;
+}
+
+// Records every /api/cata/ response of a page with its body read; settle() stops new requests,
+// waits for the ones in flight and returns every body, failing on any unreadable one.
+export function recordCata(page) {
+  const responses = [];
+  const requests = [];
+  let inFlight = 0;
+  const isCata = (req) => new URL(req.url()).pathname.startsWith("/api/cata/");
+  page.on("request", (req) => {
+    requests.push(req.url());
+    if (isCata(req)) inFlight++;
+  });
+  const done = (req) => isCata(req) && inFlight--;
+  page.on("requestfinished", done);
+  page.on("requestfailed", done);
+  page.on("response", (res) => {
+    if (!isCata(res.request())) return;
+    const read = res.status() === 204 ? Promise.resolve({ body: "" }) : res.text().then((body) => ({ body }), (error) => ({ error }));
+    responses.push({ status: res.status(), path: new URL(res.url()).pathname, read });
+  });
+  return {
+    requests,
+    async settle() {
+      await page.route("**/api/cata/**", (route) => route.abort());
+      await expect.poll(() => inFlight).toBe(0);
+      const read = await Promise.all(responses.map(async (r) => ({ ...r, ...(await r.read) })));
+      for (const r of read) expect(r.error, `${r.status} ${r.path}`).toBeUndefined();
+      return read;
+    },
+  };
+}
