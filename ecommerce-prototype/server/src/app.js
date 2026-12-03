@@ -15,8 +15,8 @@ import fastifyStatic from "@fastify/static";
 import { shippingFor, freeShippingFrom, PACKAGING_G } from "./shipping.js";
 import { renderPage, robotsTxt, sitemapXml, llmsTxt, loadSeoAssets } from "./seo.js";
 
-// Order tokens in ?t= unlock an order's view, so they never reach the access log.
-export const redactUrl = (url) => String(url).replace(/([?&]t=)[^&#]*/g, "$1[oculto]");
+// Order tokens in ?t= and room keys in ?k= unlock private views, so they never reach the access log.
+export const redactUrl = (url) => String(url).replace(/([?&][tk]=)[^&#]*/g, "$1[oculto]");
 
 function loggerOptions(logger) {
   if (logger !== true) return logger ?? false;
@@ -177,18 +177,24 @@ function seoRoutes(app, deps) {
       wildcard: false,
       setHeaders(reply, path) {
         if (/[\\/](assets|og)[\\/]/.test(path)) reply.header("cache-control", LONG_CACHE);
-        if (/equipo\.html$/.test(path)) reply.header("x-robots-tag", "noindex");
+        if (/(equipo|cata)\.html$/.test(path)) reply.header("x-robots-tag", "noindex");
       },
     });
   }
 
-  const equipoHtml = join(distDir, "equipo.html");
-  const serveEquipo = async (_req, reply) => {
-    if (!existsSync(equipoHtml)) return reply.code(404).send({ error: "No encontrado." });
-    return reply.header("x-robots-tag", "noindex").type("text/html; charset=utf-8").send(readFileSync(equipoHtml));
+  const privatePage = (file) => {
+    const path = join(distDir, file);
+    return async (_req, reply) => {
+      if (!existsSync(path)) return reply.code(404).send({ error: "No encontrado." });
+      return reply.header("x-robots-tag", "noindex").type("text/html; charset=utf-8").send(readFileSync(path));
+    };
   };
+  const serveEquipo = privatePage("equipo.html");
   app.get("/equipo", serveEquipo);
   app.get("/equipo/*", serveEquipo);
+  const serveCata = privatePage("cata.html");
+  app.get("/cata", serveCata);
+  app.get("/cata/*", serveCata);
 
   app.setNotFoundHandler(async (req, reply) => {
     const pathname = req.url.split("?")[0];

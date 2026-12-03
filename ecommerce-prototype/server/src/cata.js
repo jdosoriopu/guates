@@ -407,6 +407,32 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     };
   }
 
+  const keyMatches = (given, expected) => {
+    const a = Buffer.from(String(given ?? ""));
+    const b = Buffer.from(expected);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+
+  // A wrong key answers exactly like an unknown code, so the feed never confirms that a code exists.
+  function roomState(code, key) {
+    const s = sessionByCode(code);
+    if (!keyMatches(key, s.room_key)) throw notFound();
+    const coffees = coffeeRows(s.id);
+    const position = currentPosition(coffees);
+    const coffee = coffees.find((c) => c.position === position);
+    const words = JSON.parse(s.words);
+    const view = coffee && coffeeView(coffee, { finished: s.status === "terminada", reveal: (rc) => group(rc, words) });
+    return {
+      version: s.version,
+      session: { name: s.name, status: s.status, total: coffees.length, code: s.code },
+      guests: db.prepare("SELECT count(*) AS n FROM cata_guests WHERE session_id = ?").get(s.id).n,
+      current: coffee
+        ? { position, state: coffee.state, done: db.prepare("SELECT count(*) AS n FROM cata_answers WHERE coffee_id = ? AND done = 1").get(coffee.id).n }
+        : null,
+      reveal: coffee?.state === "revelado" ? { position, identity: view.identity, group: view.group } : null,
+    };
+  }
+
   const coffeeAt = (sessionId, position) => {
     const row = Number.isSafeInteger(Number(position))
       ? db.prepare("SELECT * FROM cata_coffees WHERE session_id = ? AND position = ?").get(sessionId, Number(position))
@@ -518,5 +544,5 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     };
   }
 
-  return { list, create, detail, update, duplicate, remove, options, open, join, guestState, removeGuest, openCoffee, reveal, finish, saveAnswers };
+  return { list, create, detail, update, duplicate, remove, options, open, join, guestState, roomState, removeGuest, openCoffee, reveal, finish, saveAnswers };
 }

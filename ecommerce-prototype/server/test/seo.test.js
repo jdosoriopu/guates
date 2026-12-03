@@ -103,10 +103,14 @@ test("robots allows AI crawlers and hides private paths", async () => {
     const group = res.body.split("\n\n").find((g) => g.startsWith(`User-agent: ${bot}\n`));
     assert.ok(group, bot);
     assert.match(group, /Disallow: \/equipo/, bot);
+    assert.match(group, /Disallow: \/cata\//, bot);
     assert.match(group, /Disallow: \/api\//, bot);
     assert.match(group, /Allow: \/api\/catalog/, bot);
   }
   assert.match(res.body, /Disallow: \/equipo/);
+  for (const group of res.body.trim().split("\n\n").filter((g) => g.startsWith("User-agent:"))) {
+    assert.match(group, /Disallow: \/cata\//);
+  }
   assert.match(res.body, /Disallow: \/api\//);
   assert.match(res.body, /Allow: \/api\/catalog/);
   assert.match(res.body, /Sitemap: https:\/\/guatescoffeeroasters\.co\/sitemap\.xml/);
