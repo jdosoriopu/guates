@@ -197,3 +197,37 @@ test("duplicate copies coffees and words into a new draft; delete removes everyt
   assert.equal((await s.api("DELETE", `/catas/${id}`)).statusCode, 404);
   assert.deepEqual((await s.api("GET", "/catas")).json().map((c) => c.id), [copy.id]);
 });
+
+// Holds the catalog read so the session can change while `update` waits on Pulso.
+async function racingSave(s, change) {
+  const { id } = await s.create();
+  const before = (await s.api("PUT", `/catas/${id}`, draft({ coffees: [{ source: "otro", name: "Lote de prueba" }] }))).json();
+  const realGet = s.catalog.get;
+  let release;
+  s.catalog.get = async (...a) => {
+    await new Promise((r) => (release = r));
+    return realGet(...a);
+  };
+  const pending = s.api("PUT", `/catas/${id}`, draft({ name: "Otro nombre", words: [...WORDS, "caramelo"], coffees: [{ source: "catalogo", variantId: ELEGANTE, name: "Geisha Feria" }] }));
+  while (!release) await new Promise((r) => setImmediate(r));
+  change(id);
+  release();
+  return { id, before, res: await pending };
+}
+
+test("a session opened while a save waits on the catalog is not overwritten", async () => {
+  const s = await setup();
+  const { id, before, res } = await racingSave(s, (id) => s.db.prepare("UPDATE cata_sessions SET status = 'abierta' WHERE id = ?").run(id));
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.json().code, "not_draft");
+  const after = (await s.api("GET", `/catas/${id}`)).json();
+  assert.deepEqual({ ...after, status: "borrador" }, before);
+});
+
+test("a session deleted while a save waits on the catalog answers 404", async () => {
+  const s = await setup();
+  const { id, res } = await racingSave(s, (id) => s.db.prepare("DELETE FROM cata_sessions WHERE id = ?").run(id));
+  assert.equal(res.statusCode, 404);
+  assert.equal(res.json().code, "not_found");
+  assert.equal(s.db.prepare("SELECT count(*) AS n FROM cata_coffees WHERE session_id = ?").get(id).n, 0);
+});

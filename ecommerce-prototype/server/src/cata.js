@@ -22,6 +22,7 @@ export class CataError extends Error {
 
 const invalid = (message) => new CataError(422, "invalid", message);
 const notFound = () => new CataError(404, "not_found", "No encontramos esta cata.");
+const notDraft = () => new CataError(409, "not_draft", "Esta cata ya empezó y no se puede editar.");
 
 export function tastingName(raw) {
   const name = String(raw ?? "")
@@ -218,15 +219,22 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
 
   async function update(id, body) {
     const s = sessionRow(id);
-    if (s.status !== "borrador") throw new CataError(409, "not_draft", "Esta cata ya empezó y no se puede editar.");
+    if (s.status !== "borrador") throw notDraft();
     const name = sessionName(body?.name);
     const date = optionalText(body?.date, MAX.date, `La fecha puede tener hasta ${MAX.date} caracteres.`);
     const place = optionalText(body?.place, MAX.place, `El lugar puede tener hasta ${MAX.place} caracteres.`);
     const words = normalizeWords(body?.words);
     const coffees = await resolveCoffees(s.id, body?.coffees);
 
+    // The catalog read above can take a whole Pulso call; the session may have been opened or deleted meanwhile.
     tx(() => {
-      db.prepare("UPDATE cata_sessions SET name = ?, date_text = ?, place_text = ?, words = ? WHERE id = ?").run(name, date, place, JSON.stringify(words), s.id);
+      const { changes } = db
+        .prepare("UPDATE cata_sessions SET name = ?, date_text = ?, place_text = ?, words = ? WHERE id = ? AND status = 'borrador'")
+        .run(name, date, place, JSON.stringify(words), s.id);
+      if (changes === 0) {
+        sessionRow(s.id);
+        throw notDraft();
+      }
       db.prepare("DELETE FROM cata_coffees WHERE session_id = ?").run(s.id);
       coffees.forEach((c, i) => insertCoffee(s.id, i + 1, c));
       bump(s.id);
