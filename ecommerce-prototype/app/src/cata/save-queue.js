@@ -6,6 +6,9 @@ const MESSAGES = {
   retrying: "No pudimos guardar todavía. Lo intentamos de nuevo en un momento.",
   error: "No pudimos guardar tus respuestas. Revísalas e intenta de nuevo.",
 };
+const SAVING = { status: "saving", message: null };
+const SAVED = { status: "saved", message: null };
+const NONE = { status: null, message: null };
 
 const transient = (err) => err?.status === 0 || err?.status === 429 || err?.status >= 500;
 
@@ -17,60 +20,70 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
   const refused = new Map();
   const locked = new Set();
   const timers = { debounce: null, retry: null };
+  let retryStatus = NONE;
   let attempt = 0;
   let stopped = false;
-  let shown = { status: null, message: null };
+  let shown = NONE;
 
-  const publish = (status) => {
-    shown = status;
-    onStatus(status);
-  };
-  // "saving" is only true while something is in flight or a draft still waits to go out.
-  const settleShown = () => {
-    if (shown.status === "saving" && inFlight === null && !drafts.dirty().some(sendable)) publish({ status: "saved", message: null });
-  };
-
-  const sendable = (position) => {
-    const answers = drafts.get(position);
-    return (
-      !answers.missed &&
-      !locked.has(position) &&
-      drafts.dirty().includes(position) &&
-      isOpen(position) &&
-      refused.get(position) !== JSON.stringify(answers)
-    );
-  };
+  const snapshot = (position) => JSON.stringify(drafts.get(position));
+  const isRefused = (position) => refused.get(position)?.json === snapshot(position);
+  const sendable = (position) =>
+    !drafts.get(position).missed && !locked.has(position) && drafts.dirty().includes(position) && isOpen(position) && !isRefused(position);
   const cancel = (name) => {
     if (timers[name] !== null) clearTimer(timers[name]);
     timers[name] = null;
   };
+  const publish = (status) => {
+    shown = status;
+    onStatus(status);
+  };
+
+  // The one place the status line is decided, in this order of precedence:
+  // in flight → saving; retry pending → its failure line; an edit waiting for its debounce → saving;
+  // a refused snapshot → its error; a locked or closed draft → nothing; no dirty draft → saved.
+  function status() {
+    if (inFlight !== null) return SAVING;
+    if (timers.retry !== null) return retryStatus;
+    const dirty = drafts.dirty();
+    if (dirty.length === 0) return shown === NONE ? NONE : SAVED;
+    if (timers.debounce !== null && dirty.some(sendable)) return SAVING;
+    const refusedAt = dirty.find(isRefused);
+    if (refusedAt !== undefined) return { status: "error", message: refused.get(refusedAt).message };
+    return NONE;
+  }
+
+  // Nothing in flight: send what is still sendable, otherwise publish what is true now.
+  function settle() {
+    if (inFlight === null && timers.retry === null && timers.debounce === null) {
+      const next = drafts.dirty().find(sendable);
+      if (next !== undefined) return run(next);
+    }
+    publish(status());
+  }
 
   async function run(position) {
     cancel("retry");
     inFlight = position;
     const answers = drafts.get(position);
     const json = JSON.stringify(answers);
-    publish({ status: "saving", message: null });
-    let outcome;
+    publish(SAVING);
+    let removed = false;
     try {
       await save(position, answers);
       drafts.markSaved(position, json);
       attempt = 0;
-      outcome = { status: "saved", message: null };
     } catch (err) {
-      outcome = failure(position, err, json);
+      removed = failure(position, err, json);
     }
     inFlight = null;
-    if (stopped || outcome === null) return;
+    if (stopped || removed) return;
 
     // After a transient failure the pending retry is this position's next attempt, not a send queued meanwhile.
     if (timers.retry !== null) queued.delete(position);
     const next = [...queued].find(sendable);
     queued.clear();
     if (next !== undefined) return run(next);
-    // An edit made during the save is still waiting for its debounce, so it is not saved yet.
-    const waiting = outcome.status === "saved" && timers.debounce !== null && drafts.dirty().some(sendable);
-    if (!waiting) publish(outcome);
+    publish(status());
     // A coffee revealed while this save was in flight is decided now, against the latest state.
     onSettled();
   }
@@ -79,7 +92,7 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
     if (err?.status === 401) {
       stop();
       onRemoved();
-      return null;
+      return true;
     }
     if (transient(err)) {
       const delay = BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)];
@@ -87,16 +100,15 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
         timers.retry = null;
         send(position, { now: true });
       }, delay);
-      const status = err.status === 0 ? "offline" : "retrying";
-      return { status, message: MESSAGES[status] };
-    }
-    // A revealed coffee is settled by reconcile from the server's state; other refusals wait for a new edit.
-    if (err?.code === "locked") {
+      const kind = err.status === 0 ? "offline" : "retrying";
+      retryStatus = { status: kind, message: MESSAGES[kind] };
+    } else if (err?.code === "locked") {
+      // A revealed coffee is settled by reconcile from the server's state.
       locked.add(position);
-      return { status: null, message: null };
+    } else {
+      refused.set(position, { json, message: err?.message || MESSAGES.error });
     }
-    refused.set(position, json);
-    return { status: "error", message: err?.message || MESSAGES.error };
+    return false;
   }
 
   // While a retry is pending, only that retry or a new edit sends; a settle or a poll waits for it.
@@ -107,17 +119,17 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
       return;
     }
     if (sendable(position)) run(position);
-    else settleShown();
+    else settle();
   }
 
   function change(position) {
     if (stopped) return;
     cancel("debounce");
-    publish({ status: "saving", message: null });
     timers.debounce = setTimer(() => {
       timers.debounce = null;
       send(position, { now: true });
     }, DELAY_MS);
+    publish(status());
   }
 
   function stop() {

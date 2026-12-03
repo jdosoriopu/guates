@@ -397,6 +397,7 @@ test("retries stop once the coffee is no longer open", async () => {
   assert.equal(n, 1);
   assert.equal(q.timers.pending().length, 0);
   assert.deepEqual(q.drafts.dirty(), [1]);
+  assert.equal(q.statuses.at(-1).status, null);
 });
 
 test("a 400 shows the server's message once and does not loop", async () => {
@@ -497,5 +498,72 @@ test("a send queued during a failing save waits for the backoff and the failure 
   assert.equal(q.settled(), 1);
   await q.timers.fire();
   assert.equal(n, 2);
+  assert.equal(q.statuses.at(-1).status, "saved");
+});
+
+test("an edit reverted to a refused answer keeps the error, never saved", async () => {
+  let n = 0;
+  const q = queueFor({ save: async () => (n++, Promise.reject(new ApiError(400, "invalid_answers", "Revisa tus respuestas."))) });
+  q.drafts.set(1, { liking: 3 });
+  q.queue.send(1);
+  await settle();
+  q.drafts.set(1, { liking: 4 });
+  q.queue.change(1);
+  assert.equal(q.statuses.at(-1).status, "saving");
+  q.drafts.set(1, { liking: 3 });
+  q.queue.change(1);
+  assert.equal(q.statuses.at(-1).status, "error");
+  await q.timers.fire();
+  assert.equal(n, 1);
+  assert.deepEqual(q.drafts.dirty(), [1]);
+  assert.deepEqual(q.statuses.at(-1), { status: "error", message: "Revisa tus respuestas." });
+});
+
+test("a locked dirty draft never settles to saved", async () => {
+  let n = 0;
+  const q = queueFor({ save: async () => (n++, Promise.reject(new ApiError(409, "locked", "Este café ya se reveló."))) });
+  q.drafts.set(1, { liking: 3 });
+  q.queue.send(1);
+  await settle();
+  q.drafts.set(1, { liking: 4 });
+  q.queue.change(1);
+  await q.timers.fire();
+  q.queue.send(1);
+  await settle();
+  assert.equal(n, 1);
+  assert.deepEqual(q.drafts.dirty(), [1]);
+  assert.ok(q.statuses.every((s, i) => i === 0 || s.status !== "saved"));
+  assert.equal(q.statuses.at(-1).status, null);
+});
+
+test("an edit during a pending retry keeps the retry's line until the edit goes out", async () => {
+  let n = 0;
+  const q = queueFor({ save: async () => (n++, Promise.reject(new ApiError(0, "network", "x"))) });
+  q.drafts.set(1, { liking: 3 });
+  q.queue.send(1);
+  await settle();
+  q.drafts.set(1, { liking: 4 });
+  q.queue.change(1);
+  assert.equal(q.statuses.at(-1).status, "offline");
+  q.queue.send(1);
+  assert.equal(n, 1);
+  assert.equal(q.statuses.at(-1).status, "offline");
+  const debounce = q.timers.pending().find((t) => t.ms === 600);
+  debounce.fn();
+  assert.equal(q.statuses.at(-1).status, "saving");
+  await settle();
+  assert.equal(n, 2);
+  assert.equal(q.statuses.at(-1).status, "offline");
+});
+
+test("with nothing in flight or scheduled, a dirty open draft is sent and a clean queue says nothing", async () => {
+  let n = 0;
+  const q = queueFor({ save: async () => (n++, { savedAt: "x" }) });
+  q.queue.send(1);
+  assert.deepEqual(q.statuses, [{ status: null, message: null }]);
+  q.drafts.set(1, { liking: 3 });
+  q.queue.send(2);
+  await settle();
+  assert.equal(n, 1);
   assert.equal(q.statuses.at(-1).status, "saved");
 });
