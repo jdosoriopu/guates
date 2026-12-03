@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "python3 scripts/migrate.py",
+    "generate": "python3 scripts/migrate.py && node scripts/cata-content.mjs",
     "dev": "npm run generate && vite --host 127.0.0.1",
     "build": "npm run generate && vite build && node scripts/export-content.mjs && node scripts/og-images.mjs && node scripts/equipo-icons.mjs",
     "preview": "vite preview --host 127.0.0.1",

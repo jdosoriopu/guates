@@ -1,0 +1,43 @@
+/* Tasting page: phone first, Crema theme, tokens from bundle.css only. */
+* {
+  box-sizing: border-box;
+}
+body {
+  min-height: 100vh;
+  font: 400 16px/1.5 var(--font-sans);
+}
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring);
+}
+
+.cata-main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+}
+
+.cata-illustration {
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+}
+.cata-illustration svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
