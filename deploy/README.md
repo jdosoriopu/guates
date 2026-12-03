@@ -13,6 +13,15 @@ Layout on the server: `/srv/guates/store/{releases/<timestamp>/{server,app/dist}
 
 Server variables added for this deploy: `ORDER_PREFIX` (default `WEB`) and `TRUST_PROXY=on` (trusts `127.0.0.1` so `req.ip` is the real client behind nginx). Later: `CONTACT_WHATSAPP` (optional, digits such as `573001234567`; turns the store's WhatsApp mentions into `wa.me` links), `ORDERS_PER_MINUTE` (default 10 per IP) and `ALLOW_MIXED_MODE` (see below). `BREVO_API_KEY`, `MAIL_FROM` (default `pedidos@guatescoffeeroasters.co`) and `MAIL_FROM_NAME`: the payment receipt email sent once per order when Wompi approves (also when Pulso then needs attention; not for declines or amount mismatches). Without the key it is off; `orders.receipt_sent_at` records each send. The same key also emails the owner each paid order and each order needing attention, to `ORDER_NOTIFY_EMAIL` (comma-separated) or, when empty, the dashboard owner's email.
 
+## Catas
+
+The tasting companion ships inside the store: same service, same `store.db`, no new variable and no nginx change.
+
+- Guests open `https://guatescoffeeroasters.co/cata/<código>` (the dashboard shows the code and its QR).
+- The room screen link, `/cata/<código>/pantalla?k=<llave>`, is in the dashboard under *Pantalla de la sala*. The page drops `k` from its address once loaded, and the store's log shows it as `k=[oculto]`. nginx's access log is not changed by this deploy, so it may still record the full address, key included.
+- Data lives in the `cata_*` tables of `store.db`, so the daily `backup.sh` snapshot covers it.
+- Deploying during an event restarts the service for a few seconds. Phones and the room screen keep polling and catch up when it answers again; an answer typed meanwhile stays on the phone and is sent on the next try.
+
 ## Mode safety and the go-live checklist
 
 The server refuses to start, with a Spanish message and exit code 1, when the settings mix environments: production Wompi keys (`pub_prod_`/`prv_prod_`) with `PULSO_MODE` other than `live` or with `ORDER_PREFIX=TEST` (any letter case); sandbox keys with `PULSO_MODE=live`; or a public and private key from different environments. The effective mode is logged at startup (`journalctl -u guates-store | grep Modo`), and the dashboard shows a *Modo prueba* chip while Wompi is in the sandbox. `ALLOW_MIXED_MODE=on` waives only sandbox keys with `PULSO_MODE=live`, for the one-off Pulso smoke test; it never allows production keys with a stubbed Pulso or a TEST prefix, nor mismatched key pairs. Remove it right after.
