@@ -469,3 +469,33 @@ test("settling never resends at once: a failure waits for its retry and a locked
   await q.timers.fire();
   assert.equal(n, 2);
 });
+
+test("a debounce that expires after its draft was already saved still settles the status", async () => {
+  const q = queueFor({ save: async () => ({ savedAt: "x" }) });
+  q.drafts.set(1, { words: ["miel"] });
+  q.queue.change(1);
+  q.queue.send(1);
+  await settle();
+  assert.deepEqual(q.drafts.dirty(), []);
+  await q.timers.fire();
+  assert.equal(q.timers.pending().length, 0);
+  assert.equal(q.statuses.at(-1).status, "saved");
+});
+
+test("a send queued during a failing save waits for the backoff and the failure line is shown", async () => {
+  const first = deferred();
+  let n = 0;
+  const q = queueFor({ save: () => (++n === 1 ? first.promise : Promise.resolve({ savedAt: "x" })) });
+  q.drafts.set(1, { liking: 3 });
+  q.queue.send(1);
+  q.queue.send(1);
+  first.reject(new ApiError(503, "server_error", "x"));
+  await settle();
+  assert.equal(n, 1);
+  assert.equal(q.statuses.at(-1).status, "retrying");
+  assert.equal(q.timers.pending().length, 1);
+  assert.equal(q.settled(), 1);
+  await q.timers.fire();
+  assert.equal(n, 2);
+  assert.equal(q.statuses.at(-1).status, "saved");
+});

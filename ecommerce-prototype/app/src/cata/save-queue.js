@@ -19,6 +19,16 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
   const timers = { debounce: null, retry: null };
   let attempt = 0;
   let stopped = false;
+  let shown = { status: null, message: null };
+
+  const publish = (status) => {
+    shown = status;
+    onStatus(status);
+  };
+  // "saving" is only true while something is in flight or a draft still waits to go out.
+  const settleShown = () => {
+    if (shown.status === "saving" && inFlight === null && !drafts.dirty().some(sendable)) publish({ status: "saved", message: null });
+  };
 
   const sendable = (position) => {
     const answers = drafts.get(position);
@@ -40,7 +50,7 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
     inFlight = position;
     const answers = drafts.get(position);
     const json = JSON.stringify(answers);
-    onStatus({ status: "saving", message: null });
+    publish({ status: "saving", message: null });
     let outcome;
     try {
       await save(position, answers);
@@ -53,11 +63,14 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
     inFlight = null;
     if (stopped || outcome === null) return;
 
+    // After a transient failure the pending retry is this position's next attempt, not a send queued meanwhile.
+    if (timers.retry !== null) queued.delete(position);
     const next = [...queued].find(sendable);
     queued.clear();
     if (next !== undefined) return run(next);
     // An edit made during the save is still waiting for its debounce, so it is not saved yet.
-    if (!(outcome.status === "saved" && timers.debounce !== null)) onStatus(outcome);
+    const waiting = outcome.status === "saved" && timers.debounce !== null && drafts.dirty().some(sendable);
+    if (!waiting) publish(outcome);
     // A coffee revealed while this save was in flight is decided now, against the latest state.
     onSettled();
   }
@@ -94,12 +107,13 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
       return;
     }
     if (sendable(position)) run(position);
+    else settleShown();
   }
 
   function change(position) {
     if (stopped) return;
     cancel("debounce");
-    onStatus({ status: "saving", message: null });
+    publish({ status: "saving", message: null });
     timers.debounce = setTimer(() => {
       timers.debounce = null;
       send(position, { now: true });
