@@ -126,7 +126,25 @@ export function groupPicture(rows, words) {
     words: [...counts].filter(([, n]) => n > 0).map(([word, count]) => ({ word, count })).sort((a, b) => b.count - a.count),
   };
   for (const k of SCALES) picture[k] = average(answered.map((r) => r[k]).filter((v) => v != null));
+  picture.surprises = answered.length >= 3 ? words.filter((w) => counts.get(w) === 1).slice(0, 3) : [];
   return picture;
+}
+
+// The night's closing picture, from the revealed coffees: the best-liked ones (ties all stay), the word with the most
+// picks across coffees (ties go to the session's word order) and every surprise word once.
+export function nightFinale(coffees, words) {
+  const likings = coffees.map((c) => c.group.liking).filter((v) => v != null);
+  const top = likings.length ? Math.max(...likings) : null;
+  const totals = new Map(words.map((w) => [w, 0]));
+  for (const c of coffees) for (const { word, count } of c.group.words) if (totals.has(word)) totals.set(word, totals.get(word) + count);
+  let word = null;
+  for (const [w, count] of totals) if (count > 0 && (!word || count > word.count)) word = { word: w, count };
+  const surprised = new Set(coffees.flatMap((c) => c.group.surprises));
+  return {
+    favourite: top == null ? [] : coffees.filter((c) => c.group.liking === top).map((c) => ({ position: c.position, identity: c.identity, liking: top })),
+    word,
+    surprises: words.filter((w) => surprised.has(w)),
+  };
 }
 
 function parseAnswers(body, sessionWords) {
@@ -206,6 +224,8 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
 
   const answerRows = (coffeeId) => db.prepare("SELECT * FROM cata_answers WHERE coffee_id = ?").all(coffeeId);
   const group = (c, words) => groupPicture(answerRows(c.id).map(answersJson), words);
+  const finaleOf = (coffees, words) =>
+    nightFinale(coffees.filter((c) => c.state === "revelado").map((c) => coffeeView(c, { reveal: (rc) => group(rc, words) })), words);
 
   function detail(id, seen) {
     const s = sessionRow(id);
@@ -415,7 +435,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
         .all(guest.id, s.id)
         .map((row) => [row.coffee_id, answersJson(row)]),
     );
-    return {
+    const state = {
       version: s.version,
       session: { name: s.name, status: s.status, total: coffees.length, words },
       current: currentPosition(coffees),
@@ -423,6 +443,8 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
         coffeeView(c, { finished: s.status === "terminada", answers: own.get(c.id) ?? null, reveal: (rc) => group(rc, words) }),
       ),
     };
+    if (s.status === "terminada") state.finale = finaleOf(coffees, words);
+    return state;
   }
 
   const keyMatches = (given, expected) => {
@@ -441,7 +463,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     const coffee = coffees.find((c) => c.position === position);
     const words = JSON.parse(s.words);
     const view = coffee && coffeeView(coffee, { finished: s.status === "terminada", reveal: (rc) => group(rc, words) });
-    return {
+    const state = {
       version: s.version,
       session: { name: s.name, status: s.status, total: coffees.length, code: s.code },
       guests: db.prepare("SELECT count(*) AS n FROM cata_guests WHERE session_id = ?").get(s.id).n,
@@ -451,6 +473,8 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       count: coffee?.state === "recuento" ? { position, group: view.group } : null,
       reveal: coffee?.state === "revelado" ? { position, identity: view.identity, group: view.group } : null,
     };
+    if (s.status === "terminada") state.finale = finaleOf(coffees, words);
+    return state;
   }
 
   const coffeeAt = (sessionId, position) => {

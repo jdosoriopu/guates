@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { groupPicture } from "../src/cata.js";
+import { groupPicture, nightFinale } from "../src/cata.js";
 import { ELEGANTE, WORDS, NOTES, evening, opened } from "./cata-helpers.js";
 
 test("a draft or unknown code cannot be joined", async () => {
@@ -230,8 +230,40 @@ test("groupPicture counts words and averages to one decimal", () => {
     { words: [], sweetness: null, acidity: null, body: null, liking: null, text: "" },
   ], ["chocolate", "panela", "miel"]);
   assert.deepEqual(g, { people: 3, words: [{ word: "chocolate", count: 2 }, { word: "miel", count: 1 }],
-    sweetness: 3.5, acidity: 2, body: null, liking: 4.5 });
+    sweetness: 3.5, acidity: 2, body: null, liking: 4.5, surprises: ["miel"] });
   assert.equal(groupPicture([{ ...blank, sweetness: 4 }, { ...blank, sweetness: 4 }, { ...blank, sweetness: 5 }], WORDS).sweetness, 4.3);
+});
+
+const row = (words, liking = null) => ({ words, sweetness: null, acidity: null, body: null, liking, text: "" });
+
+test("surprises are single picks, only with three people, at most three, in list order", () => {
+  const five = [row(["miel", "vino"]), row(["miel", "nueces"]), row(["miel", "flores"]), row(["miel", "panela"]), row(["miel"])];
+  assert.deepEqual(groupPicture(five, WORDS).surprises, ["panela", "flores", "nueces"]);
+  assert.equal(groupPicture(five, WORDS).words.length, 5);
+  assert.deepEqual(groupPicture([row(["miel"]), row(["vino"])], WORDS).surprises, []);
+  assert.deepEqual(groupPicture([], WORDS).surprises, []);
+});
+
+test("the finale names the favourite, the word of the night and the surprises", () => {
+  const g = (liking, counts, surprises = []) => ({ people: 3, liking, words: Object.entries(counts).map(([word, count]) => ({ word, count })), surprises });
+  const a = { position: 1, identity: { name: "A" }, group: g(4.2, { miel: 3, vino: 1 }, ["vino"]) };
+  const b = { position: 2, identity: { name: "B" }, group: g(4.2, { panela: 3, vino: 2 }, ["flores"]) };
+  const c = { position: 3, identity: { name: "C" }, group: g(null, {}) };
+  const f = nightFinale([a, b, c], WORDS);
+  assert.deepEqual(f.favourite.map((x) => x.position), [1, 2]);
+  assert.equal(f.favourite[0].liking, 4.2);
+  assert.deepEqual(f.word, { word: "panela", count: 3 });
+  assert.deepEqual(f.surprises, ["flores", "vino"]);
+  assert.deepEqual(nightFinale([], WORDS), { favourite: [], word: null, surprises: [] });
+});
+
+test("a cata finished before any reveal has an empty finale", async () => {
+  const e = await opened();
+  const { token } = (await e.join("Ana")).json();
+  await e.api("POST", `/catas/${e.id}/cafes/1/abrir`);
+  await e.answer(token, 1, filled);
+  await e.api("POST", `/catas/${e.id}/terminar`);
+  assert.deepEqual((await e.state(token)).json().finale, { favourite: [], word: null, surprises: [] });
 });
 
 test("the evening goes in order", async () => {
@@ -552,13 +584,14 @@ test("the first tap locks answers and shows the group without the identity", asy
 
 test("taps are idempotent and a direct reveal still works", async () => {
   const e = await opened();
-  await step(e, 1, "abrir");
+  const before = (await step(e, 1, "abrir")).json().version;
   assert.equal((await step(e, 2, "recuento")).json().code, "not_open");
   const first = await step(e, 1, "recuento");
   const second = await step(e, 1, "recuento");
   assert.equal(first.statusCode, 200);
   assert.equal(second.statusCode, 200);
   assert.equal(first.json().coffees[0].state, "recuento");
+  assert.equal(first.json().version, before + 1);
   assert.equal(second.json().version, first.json().version);
   assert.ok(first.json().coffees[0].group);
 
@@ -573,6 +606,14 @@ test("taps are idempotent and a direct reveal still works", async () => {
   const row = direct.db.prepare("SELECT counted_at, revealed_at FROM cata_coffees WHERE position = 1").get();
   assert.ok(row.counted_at);
   assert.ok(row.revealed_at);
+});
+
+test("the first tap needs an open cata", async () => {
+  const draft = await evening();
+  assert.equal((await step(draft, 1, "recuento")).json().code, "not_started");
+  const done = await opened();
+  await done.api("POST", `/catas/${done.id}/terminar`);
+  assert.equal((await step(done, 1, "recuento")).json().code, "finished");
 });
 
 test("the next coffee waits for the second tap", async () => {

@@ -102,6 +102,24 @@ test("during the pause the room gets the group and still no identity", async () 
   assert.equal(after.reveal.identity.name, "Geisha Feria");
 });
 
+test("a finished cata sends its finale to guests and to the room", async () => {
+  const e = await tasting();
+  const { token } = (await e.join("Beto")).json();
+  assert.equal("finale" in (await room(e)).json(), false);
+  assert.equal("finale" in (await e.state(token)).json(), false);
+  assert.equal((await e.answer(token, 1, { liking: 5 })).statusCode, 200);
+
+  assert.equal((await e.api("POST", `/catas/${e.id}/cafes/1/revelar`)).statusCode, 200);
+  assert.equal((await e.api("POST", `/catas/${e.id}/terminar`)).statusCode, 200);
+  const res = await room(e);
+  for (const body of [res.json(), (await e.state(token)).json()]) {
+    assert.equal(body.finale.favourite.length, 1);
+    assert.equal(body.finale.favourite[0].identity.name, "Geisha Feria");
+    assert.deepEqual(body.finale.word, { word: "chocolate", count: 1 });
+  }
+  assertHides(res.body, [NAME, TEXT]);
+});
+
 test("a deleted session answers 404 to the room", async () => {
   const e = await opened();
   assert.equal((await room(e)).statusCode, 200);
