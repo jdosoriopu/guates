@@ -165,6 +165,59 @@ test("a saved catalog coffee survives a catalog outage", async () => {
   assert.equal(unknown.json().code, "catalog_unavailable");
 });
 
+test("a saved coffee that later leaves the catalog still saves, duplicates and opens", async () => {
+  const s = await setup();
+  const { id } = await s.create();
+  const coffee = { source: "catalogo", variantId: ELEGANTE, name: "Geisha Feria" };
+  const saved = (await s.api("PUT", `/catas/${id}`, draft({ coffees: [coffee] }))).json();
+  const snapshot = ({ categoryKey, contentKey, variantId, process }) => ({ categoryKey, contentKey, variantId, process });
+
+  const without = fixtureCatalog();
+  for (const item of without.items) item.variants = item.variants.filter((v) => v.id !== ELEGANTE);
+  s.pulso.getCatalog = async () => without;
+  s.clock.advance(s.config.catalogTtlMs + 60_000);
+
+  const again = await s.api("PUT", `/catas/${id}`, draft({ name: "Cata de enero", coffees: [{ ...coffee, name: "Geisha de feria" }, { source: "catalogo", variantId: COLIBRI, name: "Bourbon Rosado" }] }));
+  assert.equal(again.statusCode, 200, again.body);
+  assert.deepEqual(snapshot(again.json().coffees[0]), snapshot(saved.coffees[0]));
+  assert.equal(again.json().coffees[0].name, "Geisha de feria");
+  assert.equal(again.json().coffees[1].variantId, COLIBRI);
+
+  const copy = (await s.api("POST", `/catas/${id}/duplicar`)).json();
+  const copySaved = await s.api("PUT", `/catas/${copy.id}`, draft({ coffees: [coffee] }));
+  assert.equal(copySaved.statusCode, 200, copySaved.body);
+  assert.deepEqual(snapshot(copySaved.json().coffees[0]), snapshot(saved.coffees[0]));
+  assert.equal((await s.api("POST", `/catas/${copy.id}/abrir`)).json().status, "abierta");
+
+  // Only a selection this cata never saved has to exist in the catalog.
+  const other = await s.create("Otra cata");
+  const fresh = await s.api("PUT", `/catas/${other.id}`, draft({ coffees: [coffee] }));
+  assert.equal(fresh.statusCode, 422);
+  assert.equal(fresh.json().code, "invalid");
+});
+
+test("an unrelated save does not rewrite a saved coffee's snapshot", async () => {
+  const s = await setup();
+  const { id } = await s.create();
+  const coffee = { source: "catalogo", variantId: ELEGANTE, name: "Geisha Feria" };
+  const saved = (await s.api("PUT", `/catas/${id}`, draft({ coffees: [coffee] }))).json();
+  assert.equal(saved.coffees[0].process, "Natural");
+
+  const changed = fixtureCatalog();
+  for (const item of changed.items) for (const v of item.variants) if (v.id === ELEGANTE) v.process = "PROCESO LAVADO";
+  s.pulso.getCatalog = async () => changed;
+  s.clock.advance(s.config.catalogTtlMs + 60_000);
+
+  const renamed = (await s.api("PUT", `/catas/${id}`, draft({ name: "Cata de enero", coffees: [coffee, { source: "catalogo", variantId: COLIBRI, name: "Bourbon Rosado" }] }))).json();
+  assert.equal(renamed.name, "Cata de enero");
+  assert.equal(renamed.coffees[0].process, "Natural");
+  assert.equal(renamed.coffees[0].categoryKey, saved.coffees[0].categoryKey);
+
+  const other = await s.create("Otra cata");
+  const fresh = (await s.api("PUT", `/catas/${other.id}`, draft({ coffees: [coffee] }))).json();
+  assert.equal(fresh.coffees[0].process, "Lavado");
+});
+
 test("duplicate copies coffees and words into a new draft; delete removes everything", async () => {
   const s = await setup();
   const { id } = await s.create();

@@ -167,6 +167,8 @@ const MIGRATIONS = [
   );
   CREATE INDEX cata_coffees_session ON cata_coffees(session_id);
   CREATE INDEX cata_guests_session ON cata_guests(session_id);`,
+  // Group pictures and done counts read answers by coffee; the primary key starts with the guest.
+  `CREATE INDEX cata_answers_coffee ON cata_answers(coffee_id);`,
 ];
 
 // Seeds run only on empty tables so owner edits are never overwritten.

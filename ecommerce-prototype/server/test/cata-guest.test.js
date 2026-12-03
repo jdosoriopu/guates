@@ -380,21 +380,150 @@ test("finishing shows every identity and stops joins", async () => {
   const done = await e.api("POST", `/catas/${e.id}/terminar`);
   assert.equal(done.statusCode, 200);
   assert.equal(done.json().status, "terminada");
-  assert.deepEqual(done.json().coffees.map((c) => c.state), ["revelado", "pendiente"]);
+  assert.deepEqual(done.json().coffees.map((c) => c.state), ["abierto", "pendiente"]);
   const again = await e.api("POST", `/catas/${e.id}/terminar`);
   assert.equal(again.statusCode, 200);
   assert.equal(again.json().version, done.json().version);
 
   const body = (await e.state(ana)).json();
   assert.equal(body.session.status, "terminada");
-  assert.equal(body.coffees[0].group.people, 1);
   assert.equal(body.coffees[1].identity.name, "Lote de prueba");
   assert.equal(body.coffees[1].group, undefined);
-  assert.equal((await e.answer(ana, 1, filled)).json().code, "locked");
 
   const late = await e.join("Beto");
   assert.equal(late.statusCode, 409);
   assert.equal(late.json().code, "finished");
   assert.equal((await e.state()).json().session.status, "terminada");
   assert.equal((await e.api("POST", `/catas/${e.id}/cafes/2/abrir`)).json().code, "finished");
+});
+
+test("finishing early reveals nothing: no group picture, the guest keeps their notes, saves are refused", async () => {
+  const three = {
+    name: "Cata de diciembre",
+    words: WORDS,
+    coffees: [
+      { source: "catalogo", variantId: ELEGANTE, name: "Geisha Feria", guatesNotes: NOTES },
+      { source: "otro", name: "Lote de prueba", contentKey: "perezoso" },
+      { source: "otro", name: "Tercer lote" },
+    ],
+  };
+  const fresh = await evening();
+  assert.equal((await fresh.api("PUT", `/catas/${fresh.id}`, three)).statusCode, 200);
+  await fresh.api("POST", `/catas/${fresh.id}/abrir`);
+  const ana = (await fresh.join("Ana")).json().token;
+  await fresh.api("POST", `/catas/${fresh.id}/cafes/1/abrir`);
+  assert.equal((await fresh.answer(ana, 1, filled)).statusCode, 200);
+
+  const done = (await fresh.api("POST", `/catas/${fresh.id}/terminar`)).json();
+  assert.deepEqual(done.coffees.map((c) => c.state), ["abierto", "pendiente", "pendiente"]);
+  assert.deepEqual(done.coffees.map((c) => c.name), ["Geisha Feria", "Lote de prueba", "Tercer lote"]);
+  for (const c of done.coffees) assert.equal(c.group, undefined);
+
+  const guest = (await fresh.state(ana)).json();
+  assert.deepEqual(guest.coffees.map((c) => c.state), ["abierto", "pendiente", "pendiente"]);
+  assert.deepEqual(guest.coffees.map((c) => c.identity.name), ["Geisha Feria", "Lote de prueba", "Tercer lote"]);
+  for (const c of guest.coffees) assert.equal("group" in c, false);
+  assert.deepEqual(guest.coffees[0].answers, filled);
+
+  for (const position of [1, 2]) {
+    const refused = await fresh.answer(ana, position, { ...filled, text: "Tarde" });
+    assert.equal(refused.statusCode, 409);
+    assert.deepEqual(refused.json(), { error: "Esta cata ya terminó.", code: "finished" });
+  }
+  assert.deepEqual((await fresh.state(ana)).json().coffees[0].answers, filled);
+  assert.equal((await fresh.api("POST", `/catas/${fresh.id}/cafes/1/revelar`)).json().code, "finished");
+
+  const room = await fresh.app.inject({ url: `/api/cata/${fresh.code}/room`, headers: { authorization: `Bearer ${fresh.roomKey}` } });
+  assert.equal(room.json().session.status, "terminada");
+  assert.equal(room.json().reveal, null);
+  assert.ok(!room.body.includes("Geisha"));
+});
+
+test("a noisy guest is rate limited while another guest keeps saving", async () => {
+  const e = await opened();
+  const ana = (await e.join("Ana")).json().token;
+  const beto = (await e.join("Beto")).json().token;
+  await e.api("POST", `/catas/${e.id}/cafes/1/abrir`);
+
+  // The page debounces at 600 ms, so a real guest sends at most 100 saves a minute.
+  for (let i = 0; i < 100; i++) assert.equal((await e.answer(ana, 1, { ...filled, sweetness: (i % 5) + 1 })).statusCode, 200);
+  let limited;
+  for (let i = 0; i < 400 && !limited; i++) {
+    const res = await e.answer(ana, 1, { ...filled, done: i % 2 === 0 });
+    if (res.statusCode !== 200) limited = res;
+  }
+  assert.equal(limited?.statusCode, 429);
+  assert.deepEqual(limited.json(), { error: "Estás guardando muy rápido. Espera un momento: lo intentamos de nuevo.", code: "rate_limited" });
+  assert.equal((await e.answer(beto, 1, filled)).statusCode, 200);
+  assert.equal((await e.answer("no-es-un-token", 1, filled)).statusCode, 401);
+  e.clock.advance(60_000);
+  assert.equal((await e.answer(ana, 1, filled)).statusCode, 200);
+});
+
+test("the public cata routes refuse an oversized body", async () => {
+  const e = await opened();
+  const ana = (await e.join("Ana")).json().token;
+  await e.api("POST", `/catas/${e.id}/cafes/1/abrir`);
+  const big = await e.answer(ana, 1, { ...filled, padding: "x".repeat(20_000) });
+  assert.equal(big.statusCode, 413);
+  assert.equal(big.json().code, "bad_request");
+  const join = await e.app.inject({ method: "POST", url: `/api/cata/${e.code}/join`, payload: { name: "Ana", padding: "x".repeat(20_000) } });
+  assert.equal(join.statusCode, 413);
+  assert.equal((await e.answer(ana, 1, filled)).statusCode, 200);
+});
+
+// Statements prepared while fn runs, so a test can tell what a request read.
+async function sqlDuring(db, fn) {
+  const seen = [];
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql) => (seen.push(sql), prepare(sql));
+  try {
+    await fn();
+  } finally {
+    db.prepare = prepare;
+  }
+  return seen;
+}
+
+test("an unchanged poll authenticates and reads the version, nothing else", async () => {
+  const e = await opened();
+  const ana = (await e.join("Ana")).json().token;
+  const beto = (await e.join("Beto")).json().token;
+  await e.api("POST", `/catas/${e.id}/cafes/1/abrir`);
+  await e.answer(ana, 1, filled);
+  await e.api("POST", `/catas/${e.id}/cafes/1/revelar`);
+  const { version } = (await e.state(ana)).json();
+
+  const sql = await sqlDuring(e.db, async () => assert.equal((await e.state(ana, version)).statusCode, 204));
+  assert.equal(sql.length, 2, sql.join("\n"));
+  for (const s of sql) assert.ok(!/cata_answers|cata_coffees/.test(s), s);
+
+  const roomSql = await sqlDuring(e.db, async () => {
+    const res = await e.app.inject({ url: `/api/cata/${e.code}/room?v=${version}`, headers: { authorization: `Bearer ${e.roomKey}` } });
+    assert.equal(res.statusCode, 204);
+  });
+  assert.equal(roomSql.length, 1, roomSql.join("\n"));
+
+  const hostSql = await sqlDuring(e.db, async () => assert.equal((await e.api("GET", `/catas/${e.id}?v=${version}`)).statusCode, 204));
+  for (const s of hostSql) assert.ok(!/cata_answers|cata_coffees|cata_guests/.test(s), s);
+
+  // Being up to date never skips the check of who is asking.
+  const { guests } = (await e.api("GET", `/catas/${e.id}`)).json();
+  await e.api("DELETE", `/catas/${e.id}/invitados/${guests.find((g) => g.name === "Beto").id}`);
+  const now = (await e.state(ana)).json().version;
+  const gone = await e.state(beto, now);
+  assert.equal(gone.statusCode, 401);
+  assert.equal(gone.json().code, "unknown_guest");
+  const wrong = await e.app.inject({ url: `/api/cata/${e.code}/room?v=${now}`, headers: { authorization: "Bearer otra-clave" } });
+  assert.equal(wrong.statusCode, 404);
+  assert.equal(wrong.json().code, "not_found");
+  assert.equal((await e.app.inject({ url: `/api/equipo/catas/${e.id}?v=${now}` })).statusCode, 401);
+});
+
+test("answers are indexed by coffee", async () => {
+  const e = await opened();
+  const index = e.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'cata_answers' AND name = 'cata_answers_coffee'").get();
+  assert.match(index?.sql ?? "", /cata_answers\s*\(\s*coffee_id\s*\)/);
+  const plan = e.db.prepare("EXPLAIN QUERY PLAN SELECT * FROM cata_answers WHERE coffee_id = ?").all(1);
+  assert.ok(plan.some((row) => /USING INDEX cata_answers_coffee/.test(row.detail)), JSON.stringify(plan));
 });

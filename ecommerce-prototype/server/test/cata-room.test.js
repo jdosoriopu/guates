@@ -132,3 +132,15 @@ test("the cata page is served for guests and the room, noindex", async () => {
   assert.equal((await bare.inject("/cata/ABC234")).statusCode, 404);
   await bare.close();
 });
+
+test("polls stay out of the request log; other cata requests are still logged", async () => {
+  const lines = [];
+  const deps = makeDeps();
+  const app = buildApp({ ...deps, orders: { list: () => [], detail: () => null }, now: deps.clock.now, logger: { level: "info", stream: { write: (line) => lines.push(JSON.parse(line)) } } });
+  await app.inject("/api/cata/ZZZZZZ/state");
+  await app.inject("/api/cata/ZZZZZZ/room");
+  await app.inject("/api/equipo/catas/1");
+  assert.deepEqual(lines.filter((l) => l.msg === "incoming request"), []);
+  await app.inject({ method: "POST", url: "/api/cata/ZZZZZZ/join", payload: { name: "Ana" } });
+  assert.equal(lines.filter((l) => l.msg === "incoming request").length, 1);
+});

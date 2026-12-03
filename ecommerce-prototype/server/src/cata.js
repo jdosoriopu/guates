@@ -32,6 +32,8 @@ const outOfOrder = () => new CataError(409, "out_of_order", "Primero revela el c
 const invalidAnswers = () => new CataError(422, "invalid_answers", "Revisa tus respuestas.");
 const unknownGuest = () => new CataError(401, "unknown_guest", "Ya no estás en esta cata.");
 const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
+// A poll that already holds this version is answered with nothing, after the caller is known and before anything is built.
+const upToDate = (session, seen) => seen !== undefined && String(session.version) === seen;
 
 export function tastingName(raw) {
   const name = String(raw ?? "")
@@ -204,12 +206,19 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
   const answerRows = (coffeeId) => db.prepare("SELECT * FROM cata_answers WHERE coffee_id = ?").all(coffeeId);
   const group = (c, words) => groupPicture(answerRows(c.id).map(answersJson), words);
 
-  function detail(id) {
+  function detail(id, seen) {
     const s = sessionRow(id);
+    if (upToDate(s, seen)) return null;
     const words = JSON.parse(s.words);
     const rows = coffeeRows(s.id);
+    const doneBy = new Map(
+      db
+        .prepare("SELECT a.coffee_id AS id, count(*) AS n FROM cata_answers a JOIN cata_coffees c ON c.id = a.coffee_id WHERE c.session_id = ? AND a.done = 1 GROUP BY a.coffee_id")
+        .all(s.id)
+        .map((r) => [r.id, r.n]),
+    );
     const coffees = rows.map((c) => {
-      const json = { ...coffeeJson(c), done: db.prepare("SELECT count(*) AS n FROM cata_answers WHERE coffee_id = ? AND done = 1").get(c.id).n };
+      const json = { ...coffeeJson(c), done: doneBy.get(c.id) ?? 0 };
       if (c.state === "revelado") json.group = group(c, words);
       return json;
     });
@@ -259,13 +268,15 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     return detail(id);
   }
 
-  // Catalog coffees are snapshotted, so a saved session keeps working when Pulso is down or the product leaves the store.
+  // A catalog coffee is snapshotted the first time a session saves it; from then on that session answers from its own
+  // snapshot, whatever Pulso says or lacks later. Only a selection the session has never saved is looked up in the catalog.
   async function resolveCoffees(sessionId, coffees) {
     if (!Array.isArray(coffees)) throw invalid("Agrega la lista de cafés.");
     if (coffees.length > MAX.coffees) throw invalid(`Una cata puede tener hasta ${MAX.coffees} cafés.`);
 
+    const stored = new Map(coffeeRows(sessionId).filter((c) => c.variant_id).map((c) => [c.variant_id, c]));
     let variants = null;
-    if (coffees.some((c) => c?.source === "catalogo")) {
+    if (coffees.some((c) => c?.source === "catalogo" && !stored.has(c.variantId))) {
       try {
         const { categories } = await catalog.get({ fresh: true });
         variants = new Map(categories.flatMap((cat) => cat.variants.map((v) => [v.id, { cat, v }])));
@@ -273,7 +284,6 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
         if (!(err instanceof CatalogUnavailable)) throw err;
       }
     }
-    const stored = new Map(coffeeRows(sessionId).filter((c) => c.variant_id).map((c) => [c.variant_id, c]));
 
     return coffees.map((c) => {
       const name = requiredText(c?.name, MAX.coffeeName, { empty: "Cada café necesita un nombre.", tooLong: `El nombre de cada café puede tener hasta ${MAX.coffeeName} caracteres.` });
@@ -286,11 +296,9 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       }
       if (c.source !== "catalogo") throw invalid("Cada café debe ser del catálogo u otro café.");
 
-      if (!variants) {
-        const prev = stored.get(c.variantId);
-        if (!prev) throw new CataError(503, "catalog_unavailable", "No pudimos consultar el catálogo. Intenta de nuevo o agrega el café como \"Otro café\".");
-        return { source: "catalogo", categoryKey: prev.category_key, contentKey: prev.content_key, variantId: prev.variant_id, name, process: prev.process, guatesNotes };
-      }
+      const prev = stored.get(c.variantId);
+      if (prev) return { source: "catalogo", categoryKey: prev.category_key, contentKey: prev.content_key, variantId: prev.variant_id, name, process: prev.process, guatesNotes };
+      if (!variants) throw new CataError(503, "catalog_unavailable", "No pudimos consultar el catálogo. Intenta de nuevo o agrega el café como \"Otro café\".");
       const found = variants.get(c.variantId);
       if (!found) throw invalid("Uno de los cafés ya no está en el catálogo.");
       return { source: "catalogo", categoryKey: found.cat.key, contentKey: found.cat.content, variantId: found.v.id, name, process: found.v.process, guatesNotes };
@@ -383,12 +391,21 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     return { token, guestId };
   }
 
-  function guestState(code, token) {
-    const s = sessionByCode(code);
-    if (!token) return { version: s.version, session: { name: s.name, status: s.status } };
-
-    const guest = db.prepare("SELECT id FROM cata_guests WHERE session_id = ? AND token_hash = ?").get(s.id, hashToken(token));
+  const guestIn = (s, token) => {
+    const guest = token && db.prepare("SELECT id FROM cata_guests WHERE session_id = ? AND token_hash = ?").get(s.id, hashToken(token));
     if (!guest) throw unknownGuest();
+    return guest;
+  };
+
+  // Who is saving, for the route's per-guest write budget.
+  const guestId = (code, token) => guestIn(sessionByCode(code), token).id;
+
+  function guestState(code, token, seen) {
+    const s = sessionByCode(code);
+    const guest = token ? guestIn(s, token) : null;
+    if (upToDate(s, seen)) return null;
+    if (!guest) return { version: s.version, session: { name: s.name, status: s.status } };
+
     const coffees = coffeeRows(s.id);
     const words = JSON.parse(s.words);
     const own = new Map(
@@ -414,9 +431,10 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
   };
 
   // A wrong key answers exactly like an unknown code, so the feed never confirms that a code exists.
-  function roomState(code, key) {
+  function roomState(code, key, seen) {
     const s = sessionByCode(code);
     if (!keyMatches(key, s.room_key)) throw notFound();
+    if (upToDate(s, seen)) return null;
     const coffees = coffeeRows(s.id);
     const position = currentPosition(coffees);
     const coffee = coffees.find((c) => c.position === position);
@@ -480,8 +498,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       const { status } = sessionRow(s.id);
       if (status === "terminada") return;
       if (status === "borrador") throw notStarted();
-      // The open coffee is revealed first so its answers lock.
-      db.prepare("UPDATE cata_coffees SET state = 'revelado', revealed_at = ? WHERE session_id = ? AND state = 'abierto'").run(stamp(), s.id);
+      // Finishing reveals nothing: a coffee still open or pending keeps its state and never gets a group picture.
       db.prepare("UPDATE cata_sessions SET status = 'terminada' WHERE id = ?").run(s.id);
       bump(s.id);
     });
@@ -492,8 +509,8 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     const savedAt = stamp();
     tx(() => {
       const s = sessionByCode(code);
-      const guest = token && db.prepare("SELECT id FROM cata_guests WHERE session_id = ? AND token_hash = ?").get(s.id, hashToken(token));
-      if (!guest) throw unknownGuest();
+      const guest = guestIn(s, token);
+      if (s.status === "terminada") throw alreadyFinished();
       const coffee = coffeeAt(s.id, position);
       if (coffee.state === "revelado") throw locked();
       if (coffee.state !== "abierto") throw notOpen();
@@ -544,5 +561,5 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     };
   }
 
-  return { list, create, detail, update, duplicate, remove, options, open, join, guestState, roomState, removeGuest, openCoffee, reveal, finish, saveAnswers };
+  return { list, create, detail, update, duplicate, remove, options, open, join, guestState, roomState, removeGuest, openCoffee, reveal, finish, saveAnswers, guestId };
 }

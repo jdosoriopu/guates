@@ -24,7 +24,8 @@ const paramName = (raw) => {
   }
 };
 
-// Order tokens in ?t= and room keys in ?k= unlock private views, so they never reach the access log.
+// Order tokens in ?t= unlock private views, so they never reach the access log. Room keys travel in an Authorization
+// header, never in an address; k stays redacted in case someone pastes an old-style ?k= link.
 // Names are matched decoded (the routes read ?%6b= as k); everything else keeps its original encoding.
 export function redactUrl(url) {
   const text = String(url);
