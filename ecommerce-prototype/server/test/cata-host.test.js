@@ -119,9 +119,9 @@ test("saving a draft snapshots catalog coffees and normalizes words", async () =
   assert.equal(cata.date, "Viernes 12");
   assert.equal(cata.place, "Tostadora");
   assert.deepEqual(cata.coffees, [
-    { position: 1, source: "catalogo", categoryKey: "el_elegante", contentKey: "el_elegante", variantId: ELEGANTE, name: "Geisha Feria", process: "Natural", guatesNotes: "Jazmín", state: "pendiente" },
-    { position: 2, source: "otro", categoryKey: null, contentKey: "perezoso", variantId: null, name: "Lote de prueba", process: null, guatesNotes: null, state: "pendiente" },
-    { position: 3, source: "otro", categoryKey: null, contentKey: null, variantId: null, name: "Sin ficha", process: null, guatesNotes: null, state: "pendiente" },
+    { position: 1, source: "catalogo", categoryKey: "el_elegante", contentKey: "el_elegante", variantId: ELEGANTE, name: "Geisha Feria", process: "Natural", guatesNotes: "Jazmín", state: "pendiente", done: 0 },
+    { position: 2, source: "otro", categoryKey: null, contentKey: "perezoso", variantId: null, name: "Lote de prueba", process: null, guatesNotes: null, state: "pendiente", done: 0 },
+    { position: 3, source: "otro", categoryKey: null, contentKey: null, variantId: null, name: "Sin ficha", process: null, guatesNotes: null, state: "pendiente", done: 0 },
   ]);
   assert.deepEqual(cata.words, ["Chocolate", "Panela", "miel", "flores", "nueces", "vino"]);
 
@@ -230,4 +230,18 @@ test("a session deleted while a save waits on the catalog answers 404", async ()
   assert.equal(res.statusCode, 404);
   assert.equal(res.json().code, "not_found");
   assert.equal(s.db.prepare("SELECT count(*) AS n FROM cata_coffees WHERE session_id = ?").get(id).n, 0);
+});
+
+test("an open cata cannot be edited", async () => {
+  const s = await setup();
+  const { id } = await s.create();
+  await s.api("PUT", `/catas/${id}`, draft({ coffees: [{ source: "otro", name: "Lote de prueba" }] }));
+  assert.equal((await s.api("POST", `/catas/${id}/abrir`)).statusCode, 200);
+
+  const res = await s.api("PUT", `/catas/${id}`, draft({ words: [...WORDS, "vainilla"], coffees: [] }));
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.json().code, "not_draft");
+  const after = (await s.api("GET", `/catas/${id}`)).json();
+  assert.deepEqual(after.words, WORDS);
+  assert.equal(after.coffees.length, 1);
 });

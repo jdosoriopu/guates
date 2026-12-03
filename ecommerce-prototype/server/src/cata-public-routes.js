@@ -31,4 +31,8 @@ export async function cataPublicRoutes(app) {
     if (req.query?.v !== undefined && String(state.version) === req.query.v) return reply.code(204).send();
     return state;
   });
+
+  app.put("/:code/answers/:position", async (req) =>
+    cata.saveAnswers(req.params.code, bearer(req.headers.authorization), req.params.position, req.body),
+  );
 }

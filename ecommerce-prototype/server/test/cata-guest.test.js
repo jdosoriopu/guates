@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { makeDeps } from "./helpers.js";
 import { buildApp } from "../src/app.js";
 import { setOwner } from "../src/auth.js";
+import { groupPicture } from "../src/cata.js";
 
 const ELEGANTE = "a305c9a3-d55b-48ee-b741-4f6f2f9e8d32";
 const EMAIL = "duena@correo.com";
@@ -34,7 +35,9 @@ async function evening({ coffees = 2 } = {}) {
       headers: token ? { authorization: `Bearer ${token}` } : {},
       remoteAddress: ip,
     });
-  return { ...deps, app, api, id, code: saved.code, roomKey: saved.roomKey, join, state };
+  const answer = (token, position, payload) =>
+    app.inject({ method: "PUT", url: `/api/cata/${saved.code}/answers/${position}`, payload, headers: { authorization: `Bearer ${token}` } });
+  return { ...deps, app, api, id, code: saved.code, roomKey: saved.roomKey, join, state, answer };
 }
 
 const opened = async (opts) => {
@@ -257,4 +260,184 @@ test("current follows the open coffee, then the last revealed one", async () => 
   assert.deepEqual(Object.keys(body.coffees[1]).sort(), ["answers", "position", "state"]);
   setState(2, "abierto");
   assert.equal((await e.state(token)).json().current, 2);
+});
+
+const blank = { words: [], sweetness: null, acidity: null, body: null, liking: null, text: "", done: false };
+const filled = { words: ["chocolate", "miel"], sweetness: 4, acidity: 2, body: null, liking: 5, text: "Me recuerda a la finca", done: false };
+
+test("groupPicture counts words and averages to one decimal", () => {
+  const g = groupPicture([
+    { words: ["chocolate", "miel"], sweetness: 4, acidity: 2, body: null, liking: 5, text: "" },
+    { words: ["chocolate"], sweetness: 3, acidity: null, body: null, liking: 4, text: "" },
+    { words: [], sweetness: null, acidity: null, body: null, liking: null, text: "rico" },
+    { words: [], sweetness: null, acidity: null, body: null, liking: null, text: "" },
+  ], ["chocolate", "panela", "miel"]);
+  assert.deepEqual(g, { people: 3, words: [{ word: "chocolate", count: 2 }, { word: "miel", count: 1 }],
+    sweetness: 3.5, acidity: 2, body: null, liking: 4.5 });
+  assert.equal(groupPicture([{ ...blank, sweetness: 4 }, { ...blank, sweetness: 4 }, { ...blank, sweetness: 5 }], WORDS).sweetness, 4.3);
+});
+
+test("the evening goes in order", async () => {
+  const e = await opened();
+  const early = await e.api("POST", `/catas/${e.id}/cafes/1/revelar`);
+  assert.equal(early.statusCode, 409);
+  assert.deepEqual(early.json(), { error: "Este café todavía no está abierto.", code: "not_open" });
+  const skip = await e.api("POST", `/catas/${e.id}/cafes/2/abrir`);
+  assert.equal(skip.statusCode, 409);
+  assert.deepEqual(skip.json(), { error: "Primero revela el café anterior.", code: "out_of_order" });
+
+  const first = await e.api("POST", `/catas/${e.id}/cafes/1/abrir`);
+  assert.equal(first.statusCode, 200);
+  assert.equal(first.json().current, 1);
+  assert.equal(first.json().coffees[0].state, "abierto");
+  const twice = await e.api("POST", `/catas/${e.id}/cafes/1/abrir`);
+  assert.equal(twice.statusCode, 200);
+  assert.deepEqual(twice.json().coffees.map((c) => c.state), first.json().coffees.map((c) => c.state));
+  assert.equal(twice.json().version, first.json().version);
+  assert.equal((await e.api("POST", `/catas/${e.id}/cafes/2/abrir`)).json().code, "out_of_order");
+
+  const revealed = await e.api("POST", `/catas/${e.id}/cafes/1/revelar`);
+  assert.equal(revealed.statusCode, 200);
+  const again = await e.api("POST", `/catas/${e.id}/cafes/1/revelar`);
+  assert.equal(again.statusCode, 200);
+  assert.deepEqual(again.json().coffees.map((c) => c.state), ["revelado", "pendiente"]);
+  assert.equal(again.json().version, revealed.json().version);
+
+  const reopen = await e.api("POST", `/catas/${e.id}/cafes/1/abrir`);
+  assert.equal(reopen.statusCode, 409);
+  assert.deepEqual(reopen.json(), { error: "Este café ya se reveló.", code: "locked" });
+  assert.equal((await e.api("POST", `/catas/${e.id}/cafes/2/abrir`)).json().current, 2);
+  assert.equal((await e.api("POST", `/catas/${e.id}/cafes/3/abrir`)).statusCode, 404);
+
+  const draft = await evening();
+  assert.equal((await draft.api("POST", `/catas/${draft.id}/cafes/1/abrir`)).json().code, "not_started");
+});
+
+test("answers save while the coffee is open and lock at the reveal", async () => {
+  const e = await opened();
+  const { token } = (await e.join("Ana")).json();
+  await e.api("POST", `/catas/${e.id}/cafes/1/abrir`);
+
+  const saved = await e.answer(token, 1, filled);
+  assert.equal(saved.statusCode, 200);
+  assert.deepEqual(Object.keys(saved.json()), ["savedAt"]);
+  assert.equal(saved.json().savedAt, new Date(e.clock.now()).toISOString());
+  assert.deepEqual((await e.state(token)).json().coffees[0].answers, filled);
+  let host = (await e.api("GET", `/catas/${e.id}`)).json();
+  assert.equal(host.guests[0].done, false);
+  assert.equal(host.coffees[0].done, 0);
+
+  const { version } = (await e.state(token)).json();
+  await e.answer(token, 1, { ...filled, text: "Otra idea" });
+  assert.equal((await e.state(token, version)).statusCode, 204);
+  await e.answer(token, 1, { ...filled, done: true });
+  assert.equal((await e.state(token, version)).statusCode, 200);
+  host = (await e.api("GET", `/catas/${e.id}`)).json();
+  assert.equal(host.guests[0].done, true);
+  assert.equal(host.coffees[0].done, 1);
+
+  await e.api("POST", `/catas/${e.id}/cafes/1/revelar`);
+  const late = await e.answer(token, 1, { ...blank, done: true });
+  assert.equal(late.statusCode, 409);
+  assert.deepEqual(late.json(), { error: "Este café ya se reveló.", code: "locked" });
+  assert.deepEqual((await e.state(token)).json().coffees[0].answers, { ...filled, done: true });
+
+  const pending = await e.answer(token, 2, filled);
+  assert.equal(pending.statusCode, 409);
+  assert.equal(pending.json().code, "not_open");
+  assert.equal((await e.answer("no-es-un-token", 1, filled)).statusCode, 401);
+  assert.equal((await e.answer(token, 9, filled)).statusCode, 404);
+});
+
+test("answers only accept the session's words and 1 to 5", async () => {
+  const e = await opened();
+  const { token } = (await e.join("Ana")).json();
+  await e.api("POST", `/catas/${e.id}/cafes/1/abrir`);
+
+  for (const bad of [
+    { ...filled, words: ["mango"] },
+    { ...filled, sweetness: 6 },
+    { ...filled, liking: 0 },
+    { ...filled, acidity: 2.5 },
+    { ...filled, body: "3" },
+    { ...filled, text: "x".repeat(281) },
+    { ...filled, words: "chocolate" },
+  ]) {
+    const res = await e.answer(token, 1, bad);
+    assert.equal(res.statusCode, 422, JSON.stringify(bad));
+    assert.deepEqual(res.json(), { error: "Revisa tus respuestas.", code: "invalid_answers" });
+  }
+  assert.equal((await e.state(token)).json().coffees[0].answers, null);
+  assert.equal((await e.answer(token, 1, { ...filled, text: "x".repeat(280) })).statusCode, 200);
+  const empty = { words: null, sweetness: null, acidity: null, body: null, liking: null, text: null, done: false };
+  assert.equal((await e.answer(token, 1, empty)).statusCode, 200);
+  assert.deepEqual((await e.state(token)).json().coffees[0].answers, blank);
+});
+
+test("the reveal shows identity and the group, never another guest's answers", async () => {
+  const e = await opened();
+  const ana = (await e.join("Ana")).json().token;
+  const beto = (await e.join("Beto Secreto")).json().token;
+  await e.api("POST", `/catas/${e.id}/cafes/1/abrir`);
+  await e.answer(ana, 1, filled);
+  await e.answer(beto, 1, { ...blank, words: ["chocolate"], sweetness: 2, text: "Un secreto de Beto", done: true });
+  const host = (await e.api("POST", `/catas/${e.id}/cafes/1/revelar`)).json();
+  assert.equal(host.coffees[0].group.people, 2);
+  assert.equal(host.coffees[1].group, undefined);
+
+  const body = (await e.state(ana)).json();
+  const [first, second] = body.coffees;
+  assert.deepEqual(first.identity, { name: "Geisha Feria", contentKey: "el_elegante", process: "Natural", guatesNotes: NOTES });
+  assert.equal(first.group.people, 2);
+  assert.deepEqual(first.group.words, [{ word: "chocolate", count: 2 }, { word: "miel", count: 1 }]);
+  assert.equal(first.group.sweetness, 3);
+  assert.deepEqual(first.answers, filled);
+  const raw = JSON.stringify(body);
+  assert.ok(!raw.includes("Un secreto de Beto"));
+  assert.ok(!raw.includes("Beto Secreto"));
+  assert.equal(second.identity, undefined);
+  assert.equal(second.group, undefined);
+});
+
+test("a late guest sees revealed coffees without answers", async () => {
+  const e = await opened();
+  const ana = (await e.join("Ana")).json().token;
+  await e.api("POST", `/catas/${e.id}/cafes/1/abrir`);
+  await e.answer(ana, 1, filled);
+  await e.api("POST", `/catas/${e.id}/cafes/1/revelar`);
+
+  const late = (await e.join("Carla")).json().token;
+  const body = (await e.state(late)).json();
+  assert.equal(body.current, 1);
+  assert.equal(body.coffees[0].identity.name, "Geisha Feria");
+  assert.equal(body.coffees[0].group.people, 1);
+  assert.equal(body.coffees[0].answers, null);
+});
+
+test("finishing shows every identity and stops joins", async () => {
+  const e = await opened();
+  const ana = (await e.join("Ana")).json().token;
+  await e.api("POST", `/catas/${e.id}/cafes/1/abrir`);
+  await e.answer(ana, 1, filled);
+
+  const done = await e.api("POST", `/catas/${e.id}/terminar`);
+  assert.equal(done.statusCode, 200);
+  assert.equal(done.json().status, "terminada");
+  assert.deepEqual(done.json().coffees.map((c) => c.state), ["revelado", "pendiente"]);
+  const again = await e.api("POST", `/catas/${e.id}/terminar`);
+  assert.equal(again.statusCode, 200);
+  assert.equal(again.json().version, done.json().version);
+
+  const body = (await e.state(ana)).json();
+  assert.equal(body.session.status, "terminada");
+  assert.equal(body.coffees[0].group.people, 1);
+  assert.equal(body.coffees[1].identity.name, "Lote de prueba");
+  assert.equal(body.coffees[1].group, undefined);
+  assert.equal((await e.answer(ana, 1, filled)).json().code, "locked");
+
+  const late = await e.join("Beto");
+  assert.equal(late.statusCode, 409);
+  assert.equal(late.json().code, "finished");
+  assert.equal((await e.state()).json().session.status, "terminada");
+  assert.equal((await e.api("POST", `/catas/${e.id}/cafes/2/abrir`)).json().code, "finished");
 });

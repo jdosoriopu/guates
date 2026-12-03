@@ -6,6 +6,9 @@ export function cataHostRoutes(scope, { cata }) {
   scope.put("/catas/:id", async (req) => cata.update(req.params.id, req.body));
   scope.post("/catas/:id/duplicar", async (req, reply) => reply.code(201).send(cata.duplicate(req.params.id)));
   scope.post("/catas/:id/abrir", async (req) => cata.open(req.params.id));
+  scope.post("/catas/:id/cafes/:position/abrir", async (req) => cata.openCoffee(req.params.id, req.params.position));
+  scope.post("/catas/:id/cafes/:position/revelar", async (req) => cata.reveal(req.params.id, req.params.position));
+  scope.post("/catas/:id/terminar", async (req) => cata.finish(req.params.id));
   scope.delete("/catas/:id/invitados/:guestId", async (req, reply) => {
     cata.removeGuest(req.params.id, req.params.guestId);
     return reply.code(204).send();
