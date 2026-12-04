@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { CatalogUnavailable } from "./catalog.js";
 import { ENTRIES, MAX_PICKS } from "./cata-wheel.js";
 import { wheelWords, wheelNight } from "./cata-wheel-counts.js";
-import { STAGES, nextStage } from "./cata-stages.js";
+import { STAGES, MOMENTS, ACCEPTS, nextStage, stageIndex } from "./cata-stages.js";
 
 export const DEFAULT_WORDS = ["chocolate", "panela", "caramelo", "miel", "frutos rojos", "frutas tropicales", "cítricos", "flores", "nueces", "vainilla", "especias", "pan tostado", "hierbas frescas", "vino"];
 export const CONTENT_KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
@@ -32,6 +32,7 @@ const alreadyFinished = () => new CataError(409, "finished", "Esta cata ya termi
 const locked = () => new CataError(409, "locked", "Este café ya se cerró.");
 const notOpen = () => new CataError(409, "not_open", "Este café todavía no está abierto.");
 const outOfOrder = () => new CataError(409, "out_of_order", "Primero revela el café anterior.");
+const unknownStage = () => new CataError(404, "not_found", "No encontramos esa etapa.");
 const wrongFormat = () => new CataError(409, "wrong_format", "Esta cata no funciona así.");
 const invalidAnswers = () => new CataError(422, "invalid_answers", "Revisa tus respuestas.");
 const unknownGuest = () => new CataError(401, "unknown_guest", "Ya no estás en esta cata.");
@@ -180,6 +181,23 @@ function parseAnswers(body, session) {
   return { words: [...new Set(words)], ...scales, text: text.trim(), done };
 }
 
+function parsePicks(body) {
+  const words = body?.words;
+  if (!Array.isArray(words) || !words.every((w) => ENTRIES.has(w))) throw invalidAnswers();
+  const unique = [...new Set(words)];
+  if (unique.length > MAX_PICKS) throw invalidAnswers();
+  return unique;
+}
+
+// kind is "picks", "cierre" or "listo". Throws unless the session is in `stage` and that stage takes this kind.
+function saving(session, stage, kind) {
+  if (session.status === "terminada") throw alreadyFinished();
+  if (session.format === "cafes") throw wrongFormat();
+  if (stageIndex(stage) < stageIndex(session.stage)) throw locked();
+  if (stage !== session.stage) throw notOpen();
+  if (kind !== "listo" && ACCEPTS[stage] !== kind) throw notOpen();
+}
+
 const currentPosition = (coffees) =>
   coffees.find((c) => c.state === "abierto" || c.state === "recuento")?.position ?? coffees.filter((c) => c.state === "revelado").at(-1)?.position ?? null;
 
@@ -241,6 +259,14 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       .prepare("INSERT INTO cata_coffees (session_id, position, source, category_key, content_key, variant_id, name, process, guates_notes, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente')")
       .run(sessionId, position, c.source, c.categoryKey, c.contentKey, c.variantId, c.name, c.process, c.guatesNotes);
 
+  const stageDoneGuests = (s) =>
+    new Set(
+      db
+        .prepare("SELECT d.guest_id FROM cata_stage_done d JOIN cata_guests g ON g.id = d.guest_id WHERE g.session_id = ? AND d.stage = ?")
+        .all(s.id, s.stage)
+        .map((r) => r.guest_id),
+    );
+
   const answerRows = (coffeeId) => db.prepare("SELECT * FROM cata_answers WHERE coffee_id = ?").all(coffeeId);
   const group = (c, words, vocabulary) => groupPicture(answerRows(c.id).map(answersJson), words, vocabulary);
   const finaleOf = (coffees, words, vocabulary) =>
@@ -264,9 +290,11 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     });
     const current = currentPosition(coffees);
     const currentId = rows.find((c) => c.position === current)?.id ?? null;
-    const doneGuests = new Set(
-      db.prepare("SELECT guest_id FROM cata_answers WHERE coffee_id = ? AND done = 1").all(currentId).map((r) => r.guest_id),
-    );
+    const stageDone = stageDoneGuests(s);
+    const doneGuests =
+      s.format === "momentos"
+        ? stageDone
+        : new Set(db.prepare("SELECT guest_id FROM cata_answers WHERE coffee_id = ? AND done = 1").all(currentId).map((r) => r.guest_id));
     return {
       id: s.id,
       name: s.name,
@@ -282,6 +310,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       version: s.version,
       current,
       coffees,
+      stageDone: stageDone.size,
       guests: db
         .prepare("SELECT id, name FROM cata_guests WHERE session_id = ? ORDER BY id")
         .all(s.id)
@@ -460,13 +489,25 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
         .all(guest.id, s.id)
         .map((row) => [row.coffee_id, answersJson(row)]),
     );
+    const moments = new Map(coffees.map((c) => [c.id, {}]));
+    for (const row of db
+      .prepare("SELECT m.coffee_id, m.moment, m.words FROM cata_moment_answers m JOIN cata_coffees c ON c.id = m.coffee_id WHERE m.guest_id = ? AND c.session_id = ?")
+      .all(guest.id, s.id)) {
+      moments.get(row.coffee_id)[row.moment] = JSON.parse(row.words);
+    }
     const state = {
       version: s.version,
       session: { name: s.name, status: s.status, total: coffees.length, vocabulary: s.vocabulary, words, format: s.format, stage: s.stage },
       current: currentPosition(coffees),
-      coffees: coffees.map((c) =>
-        coffeeView(c, { finished: s.status === "terminada", answers: own.get(c.id) ?? null, reveal: (rc) => group(rc, words, s.vocabulary) }),
-      ),
+      coffees: coffees.map((c) => ({
+        ...coffeeView(c, { finished: s.status === "terminada", answers: own.get(c.id) ?? null, reveal: (rc) => group(rc, words, s.vocabulary) }),
+        moments: moments.get(c.id),
+      })),
+      done: db
+        .prepare("SELECT stage FROM cata_stage_done WHERE guest_id = ?")
+        .all(guest.id)
+        .map((r) => r.stage)
+        .sort((a, b) => stageIndex(a) - stageIndex(b)),
     };
     if (s.status === "terminada") state.finale = finaleOf(coffees, words, s.vocabulary);
     return state;
@@ -492,6 +533,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       version: s.version,
       session: { name: s.name, status: s.status, total: coffees.length, code: s.code, format: s.format, stage: s.stage },
       guests: db.prepare("SELECT count(*) AS n FROM cata_guests WHERE session_id = ?").get(s.id).n,
+      stageDone: stageDoneGuests(s).size,
       current: coffee
         ? { position, state: coffee.state, done: db.prepare("SELECT count(*) AS n FROM cata_answers WHERE coffee_id = ? AND done = 1").get(coffee.id).n }
         : null,
@@ -599,10 +641,13 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       const s = sessionByCode(code);
       const guest = guestIn(s, token);
       if (s.status === "terminada") throw alreadyFinished();
+      const momentos = s.format === "momentos";
+      if (momentos) saving(s, "cierre", "cierre");
       const coffee = coffeeAt(s.id, position);
-      if (coffee.state === "recuento" || coffee.state === "revelado") throw locked();
-      if (coffee.state !== "abierto") throw notOpen();
-      const a = parseAnswers(body, s);
+      if (!momentos && (coffee.state === "recuento" || coffee.state === "revelado")) throw locked();
+      if (!momentos && coffee.state !== "abierto") throw notOpen();
+      // A cata by moments keeps its words in the moments and has Listo per stage, so the cierre row holds neither.
+      const a = momentos ? { ...parseAnswers(body, s), words: [], done: false } : parseAnswers(body, s);
       const prev = db.prepare("SELECT done FROM cata_answers WHERE guest_id = ? AND coffee_id = ?").get(guest.id, coffee.id);
       db.prepare(
         `INSERT INTO cata_answers (guest_id, coffee_id, words, sweetness, acidity, body, liking, text, done, updated_at)
@@ -613,6 +658,39 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       if ((prev?.done === 1) !== a.done) bump(s.id);
     });
     return { savedAt };
+  }
+
+  function savePicks(code, token, stage, position, body) {
+    const savedAt = stamp();
+    tx(() => {
+      const s = sessionByCode(code);
+      const guest = guestIn(s, token);
+      if (!MOMENTS.includes(stage)) throw unknownStage();
+      const coffee = coffeeAt(s.id, position);
+      saving(s, stage, "picks");
+      const words = parsePicks(body);
+      db.prepare(
+        `INSERT INTO cata_moment_answers (guest_id, coffee_id, moment, words, updated_at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (guest_id, coffee_id, moment) DO UPDATE SET words = excluded.words, updated_at = excluded.updated_at`,
+      ).run(guest.id, coffee.id, stage, JSON.stringify(words), savedAt);
+    });
+    return { savedAt };
+  }
+
+  function setStageDone(code, token, stage, body) {
+    const done = body?.done;
+    tx(() => {
+      const s = sessionByCode(code);
+      const guest = guestIn(s, token);
+      if (!STAGES.includes(stage)) throw unknownStage();
+      saving(s, stage, "listo");
+      if (typeof done !== "boolean") throw invalidAnswers();
+      const { changes } = done
+        ? db.prepare("INSERT OR IGNORE INTO cata_stage_done (guest_id, stage) VALUES (?, ?)").run(guest.id, stage)
+        : db.prepare("DELETE FROM cata_stage_done WHERE guest_id = ? AND stage = ?").run(guest.id, stage);
+      if (changes > 0) bump(s.id);
+    });
+    return { done };
   }
 
   function removeGuest(id, guestId) {
@@ -649,5 +727,5 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     };
   }
 
-  return { list, create, detail, update, duplicate, remove, options, open, join, guestState, roomState, removeGuest, openCoffee, enterStage, count, reveal, finish, saveAnswers, guestId };
+  return { list, create, detail, update, duplicate, remove, options, open, join, guestState, roomState, removeGuest, openCoffee, enterStage, count, reveal, finish, saveAnswers, savePicks, setStageDone, guestId };
 }

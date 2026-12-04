@@ -88,8 +88,8 @@ test("an unrevealed coffee has no identity", async () => {
   assert.equal(body.current, null);
   assert.equal(body.coffees.length, 2);
   for (const [i, coffee] of body.coffees.entries()) {
-    assert.deepEqual(Object.keys(coffee).sort(), ["answers", "position", "state"]);
-    assert.deepEqual(coffee, { position: i + 1, state: "pendiente", answers: null });
+    assert.deepEqual(Object.keys(coffee).sort(), ["answers", "moments", "position", "state"]);
+    assert.deepEqual(coffee, { position: i + 1, state: "pendiente", answers: null, moments: {} });
   }
   const raw = JSON.stringify(body);
   for (const secret of ["Geisha", "el_elegante", ELEGANTE, "Natural", "NATURAL", NOTES, "Lote de prueba", "perezoso"]) {
@@ -200,6 +200,7 @@ test("a finished cata takes no new guests and names its coffees", async () => {
     state: "pendiente",
     answers: null,
     identity: { name: "Geisha Feria", contentKey: "el_elegante", process: "Natural", guatesNotes: NOTES },
+    moments: {},
   });
 });
 
@@ -213,8 +214,8 @@ test("current follows the open coffee, then the last revealed one", async () => 
   setState(1, "revelado");
   const body = (await e.state(token)).json();
   assert.equal(body.current, 1);
-  assert.deepEqual(Object.keys(body.coffees[0]).sort(), ["answers", "group", "identity", "position", "state"]);
-  assert.deepEqual(Object.keys(body.coffees[1]).sort(), ["answers", "position", "state"]);
+  assert.deepEqual(Object.keys(body.coffees[0]).sort(), ["answers", "group", "identity", "moments", "position", "state"]);
+  assert.deepEqual(Object.keys(body.coffees[1]).sort(), ["answers", "moments", "position", "state"]);
   setState(2, "abierto");
   assert.equal((await e.state(token)).json().current, 2);
 });

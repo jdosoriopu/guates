@@ -173,6 +173,20 @@ const MIGRATIONS = [
   `ALTER TABLE cata_sessions ADD COLUMN vocabulary TEXT NOT NULL DEFAULT 'lista';`,
   `ALTER TABLE cata_sessions ADD COLUMN format TEXT NOT NULL DEFAULT 'cafes';
   ALTER TABLE cata_sessions ADD COLUMN stage TEXT;`,
+  `CREATE TABLE cata_moment_answers (
+    guest_id INTEGER NOT NULL REFERENCES cata_guests(id) ON DELETE CASCADE,
+    coffee_id INTEGER NOT NULL REFERENCES cata_coffees(id) ON DELETE CASCADE,
+    moment TEXT NOT NULL,
+    words TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (guest_id, coffee_id, moment)
+  );
+  CREATE INDEX cata_moment_answers_coffee ON cata_moment_answers(coffee_id);
+  CREATE TABLE cata_stage_done (
+    guest_id INTEGER NOT NULL REFERENCES cata_guests(id) ON DELETE CASCADE,
+    stage TEXT NOT NULL,
+    PRIMARY KEY (guest_id, stage)
+  );`,
 ];
 
 // Seeds run only on empty tables so owner edits are never overwritten.

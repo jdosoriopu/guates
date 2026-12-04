@@ -47,5 +47,9 @@ export const opened = async (opts) => {
 export const night = async (opts) => {
   const e = await opened({ vocabulary: "rueda", format: "momentos", ...opts });
   const stage = (name) => e.api("POST", `/catas/${e.id}/etapas/${name}`);
-  return { ...e, stage };
+  const guestPut = (token, url, payload) =>
+    e.app.inject({ method: "PUT", url: `/api/cata/${e.code}${url}`, payload, headers: { authorization: `Bearer ${token}` } });
+  const picks = (token, stage, position, words) => guestPut(token, `/momentos/${stage}/${position}`, { words });
+  const listo = (token, stage, done = true) => guestPut(token, `/listo/${stage}`, { done });
+  return { ...e, stage, picks, listo };
 };

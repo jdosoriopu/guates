@@ -101,3 +101,175 @@ test("guest and room state carry the format and the stage", async () => {
   assert.equal(r.session.stage, "fragancia");
   assert.equal(r.current, null);
 });
+
+const MORA = "afrutado/bayas/mora";
+const NAMES = ["Geisha Feria", "Lote de prueba"];
+const versionOf = async (e) => (await detailOf(e)).version;
+const throughTo = async (e, last) => {
+  for (const name of STAGES.slice(0, STAGES.indexOf(last) + 1)) assert.equal((await e.stage(name)).statusCode, 200, name);
+};
+const refused = (res, status, code) => {
+  assert.equal(res.statusCode, status);
+  assert.equal(res.json().code, code);
+};
+
+test("picks are saved for the current moment only", async () => {
+  const n = await night();
+  const { token } = (await n.join("Ana")).json();
+  refused(await n.picks(token, "fragancia", 1, [MORA]), 409, "not_open");
+
+  await n.stage("fragancia");
+  const ok = await n.picks(token, "fragancia", 1, [MORA]);
+  assert.equal(ok.statusCode, 200);
+  assert.equal(typeof ok.json().savedAt, "string");
+  refused(await n.picks(token, "aroma", 1, [MORA]), 409, "not_open");
+
+  await n.stage("aroma");
+  refused(await n.picks(token, "fragancia", 1, [MORA]), 409, "locked");
+  refused(await n.picks(token, "cierre", 1, [MORA]), 404, "not_found");
+  refused(await n.picks(token, "merienda", 1, [MORA]), 404, "not_found");
+  refused(await n.picks(token, "aroma", 9, [MORA]), 404, "not_found");
+});
+
+test("picks must be wheel ids, at most 40, and replace what was there", async () => {
+  const n = await night();
+  const { token } = (await n.join("Ana")).json();
+  await n.stage("fragancia");
+  refused(await n.picks(token, "fragancia", 1, ["chocolate"]), 422, "invalid_answers");
+  const { ENTRIES } = await import("../src/cata-wheel.js");
+  const ids = [...ENTRIES.keys()];
+  refused(await n.picks(token, "fragancia", 1, ids.slice(0, 41)), 422, "invalid_answers");
+
+  assert.equal((await n.picks(token, "fragancia", 1, [MORA, MORA, "afrutado"])).statusCode, 200);
+  assert.deepEqual((await n.state(token)).json().coffees[0].moments, { fragancia: [MORA, "afrutado"] });
+
+  assert.equal((await n.picks(token, "fragancia", 1, [])).statusCode, 200);
+  assert.deepEqual((await n.state(token)).json().coffees[0].moments.fragancia, []);
+});
+
+test("the cierre takes the scales, the liking and the text, and nothing before it", async () => {
+  const n = await night();
+  const { token } = (await n.join("Ana")).json();
+  await throughTo(n, "frio");
+  refused(await n.answer(token, 1, { liking: 4 }), 409, "not_open");
+
+  await n.stage("cierre");
+  const ok = await n.answer(token, 1, { liking: 4, sweetness: 3, text: "Suave", words: [MORA], done: true });
+  assert.equal(ok.statusCode, 200);
+  const answers = (await n.state(token)).json().coffees[0].answers;
+  assert.deepEqual(answers.words, []);
+  assert.equal(answers.liking, 4);
+  assert.equal(answers.sweetness, 3);
+  assert.equal(answers.text, "Suave");
+  assert.equal(answers.done, false);
+
+  await n.stage("resultados");
+  refused(await n.answer(token, 1, { liking: 5 }), 409, "locked");
+});
+
+test("listo is per guest and stage and moves the version", async () => {
+  const n = await night();
+  const { token } = (await n.join("Ana")).json();
+  await n.stage("fragancia");
+  refused(await n.listo(token, "aroma"), 409, "not_open");
+
+  const v0 = await versionOf(n);
+  const first = await n.listo(token, "fragancia");
+  assert.equal(first.statusCode, 200);
+  assert.deepEqual(first.json(), { done: true });
+  assert.equal(await versionOf(n), v0 + 1);
+  assert.equal((await room(n)).json().stageDone, 1);
+  const marked = await detailOf(n);
+  assert.equal(marked.stageDone, 1);
+  assert.equal(marked.guests[0].done, true);
+  assert.deepEqual((await n.state(token)).json().done, ["fragancia"]);
+
+  assert.equal((await n.listo(token, "fragancia")).statusCode, 200);
+  assert.equal(await versionOf(n), v0 + 1);
+
+  const undo = await n.listo(token, "fragancia", false);
+  assert.deepEqual(undo.json(), { done: false });
+  assert.equal(await versionOf(n), v0 + 2);
+  assert.equal((await room(n)).json().stageDone, 0);
+  assert.equal((await detailOf(n)).guests[0].done, false);
+
+  await n.listo(token, "fragancia");
+  await n.stage("aroma");
+  assert.equal((await room(n)).json().stageDone, 0);
+  assert.equal((await detailOf(n)).stageDone, 0);
+  assert.equal((await detailOf(n)).guests[0].done, false);
+});
+
+test("a guest reads back their own picks and nobody else's", async () => {
+  const n = await night();
+  const ana = (await n.join("Ana")).json().token;
+  const beto = (await n.join("Beto")).json().token;
+  await n.stage("fragancia");
+  await n.picks(ana, "fragancia", 1, [MORA]);
+  await n.picks(beto, "fragancia", 1, ["floral"]);
+  await n.listo(ana, "fragancia");
+
+  const a = (await n.state(ana)).json();
+  const b = (await n.state(beto)).json();
+  assert.deepEqual(a.coffees[0].moments, { fragancia: [MORA] });
+  assert.deepEqual(b.coffees[0].moments, { fragancia: ["floral"] });
+  assert.deepEqual(a.coffees[1].moments, {});
+  assert.deepEqual(a.done, ["fragancia"]);
+  assert.deepEqual(b.done, []);
+});
+
+test("a late guest starts at the current stage with nothing behind them", async () => {
+  const n = await night();
+  const early = (await n.join("Ana")).json().token;
+  await n.stage("fragancia");
+  await n.picks(early, "fragancia", 1, [MORA]);
+  await n.listo(early, "fragancia");
+  await throughTo(n, "cierre");
+
+  const late = (await n.join("Carla")).json().token;
+  const s = (await n.state(late)).json();
+  assert.equal(s.session.stage, "cierre");
+  for (const c of s.coffees) {
+    assert.deepEqual(c.moments, {});
+    assert.equal(c.answers, null);
+  }
+  assert.deepEqual(s.done, []);
+  assert.equal((await n.answer(late, 1, { liking: 3 })).statusCode, 200);
+});
+
+test("removing a guest removes their picks and their listo", async () => {
+  const n = await night();
+  const { token } = (await n.join("Ana")).json();
+  await n.stage("fragancia");
+  await n.picks(token, "fragancia", 1, [MORA]);
+  await n.listo(token, "fragancia");
+  assert.equal((await room(n)).json().stageDone, 1);
+
+  const guestId = (await detailOf(n)).guests[0].id;
+  assert.equal((await n.api("DELETE", `/catas/${n.id}/invitados/${guestId}`)).statusCode, 204);
+  assert.equal(n.db.prepare("SELECT count(*) AS n FROM cata_moment_answers").get().n, 0);
+  assert.equal(n.db.prepare("SELECT count(*) AS n FROM cata_stage_done").get().n, 0);
+  assert.equal((await room(n)).json().stageDone, 0);
+});
+
+test("no word reaches a phone or the room during the stages", async () => {
+  const n = await night();
+  const { token } = (await n.join("Ana")).json();
+  for (const name of STAGES) {
+    assert.equal((await n.stage(name)).statusCode, 200, name);
+    if (name !== "cierre" && name !== "resultados") {
+      assert.equal((await n.picks(token, name, 1, [MORA, "floral"])).statusCode, 200);
+      assert.equal((await n.picks(token, name, 2, ["dulce"])).statusCode, 200);
+    }
+    if (name === "cierre") assert.equal((await n.answer(token, 1, { liking: 4, text: "Rico" })).statusCode, 200);
+
+    for (const c of (await n.state(token)).json().coffees) {
+      assert.equal("group" in c, false, name);
+      assert.equal("identity" in c, false, name);
+    }
+    const r = await room(n);
+    assert.equal(r.json().count, null, name);
+    assert.equal(r.json().reveal, null, name);
+    for (const leak of [MORA, "floral", "dulce", ...NAMES]) assert.equal(r.body.includes(leak), false, `${name}: ${leak}`);
+  }
+});
