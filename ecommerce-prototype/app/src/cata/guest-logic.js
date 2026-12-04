@@ -1,9 +1,11 @@
 import { sameAnswers } from "./drafts.js";
+import { momentScreen } from "./moment-logic.js";
 
 export function guestScreen(state, hasToken) {
   const { status } = state.session;
   if (!hasToken) return status === "borrador" ? "not_started" : status === "terminada" ? "over" : "join";
   if (status === "terminada") return "summary";
+  if (state.session.format === "momentos") return momentScreen(state);
   const current = state.coffees?.find((c) => c.position === state.current);
   if (!current) return "waiting";
   if (current.state === "recuento") return "count";

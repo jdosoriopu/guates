@@ -68,7 +68,7 @@ export function createDrafts({ storage, code }) {
     dirty: () =>
       Object.entries(read().drafts)
         .filter(([, d]) => d.dirty)
-        .map(([p]) => Number(p)),
+        .map(([key]) => (/^\d+$/.test(key) ? Number(key) : key)),
     all: () => read().drafts,
   };
 }

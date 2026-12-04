@@ -1,0 +1,200 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createDrafts, EMPTY } from "../src/cata/drafts.js";
+import { guestScreen } from "../src/cata/guest-logic.js";
+import { STAGE_COPY, listoLabel } from "../src/cata/stages.js";
+import {
+  draftKey, listoKey, parseKey, stageOfKey, keyOpen, keyLocked, momentScreen, reconcileMoments, tabCups, stripSegments,
+} from "../src/cata/moment-logic.js";
+
+const fakeStorage = () => {
+  const map = new Map();
+  return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k) };
+};
+const newDrafts = () => createDrafts({ storage: fakeStorage(), code: "ABC234" });
+
+const MORA = "afrutado/bayas/mora";
+const FRESA = "afrutado/bayas/fresa";
+const MIEL = "dulce/azucar-morena/miel";
+const ROSA = "floral/flores/rosa";
+
+const at = (stage, { status = "abierta", current = null, coffees = [{ position: 1, state: "pendiente", moments: {}, answers: null }] } = {}) => ({
+  session: { status, format: "momentos", stage },
+  current,
+  coffees,
+  done: [],
+});
+
+test("the copy of each stage is the spec's", () => {
+  assert.equal(STAGE_COPY.fragancia.name, "Fragancia");
+  assert.equal(STAGE_COPY.fragancia.gloss, "en seco");
+  assert.equal(STAGE_COPY.fragancia.hand, "primero, la nariz");
+  assert.equal(STAGE_COPY.fragancia.question(2), "¿A qué huele el café 2?");
+  assert.equal(STAGE_COPY.aroma.question(3), "¿A qué huele ahora el café 3?");
+  assert.equal(STAGE_COPY.aroma.note, "La costra es la capa de café que queda flotando.");
+  assert.equal(STAGE_COPY.caliente.question(1), "¿A qué sabe el café 1?");
+  assert.equal(STAGE_COPY.tibio.gloss, "");
+  assert.equal(STAGE_COPY.frio.name, "Frío");
+  assert.equal(STAGE_COPY.frio.question(2), "Ya frío, ¿a qué sabe el café 2?");
+  assert.deepEqual(STAGE_COPY.cierre, { name: "Cierre", gloss: "" });
+  assert.deepEqual(
+    ["fragancia", "aroma", "caliente", "tibio", "frio", "cierre"].map(listoLabel),
+    ["Listo con la fragancia", "Listo con el aroma", "Listo con el café caliente", "Listo con el café tibio", "Listo con el café frío", "Listo"],
+  );
+});
+
+test("draft keys round-trip", () => {
+  assert.equal(draftKey(2), 2);
+  assert.equal(draftKey(2, "aroma"), "2:aroma");
+  assert.equal(listoKey("aroma"), "listo:aroma");
+  assert.deepEqual(parseKey(draftKey(2)), { position: 2, moment: null });
+  assert.deepEqual(parseKey(draftKey(2, "aroma")), { position: 2, moment: "aroma" });
+  assert.deepEqual(parseKey(listoKey("frio")), { listo: "frio" });
+  assert.equal(stageOfKey(2), "cierre");
+  assert.equal(stageOfKey("2:tibio"), "tibio");
+  assert.equal(stageOfKey("listo:frio"), "frio");
+});
+
+test("drafts report moment keys as strings and coffee keys as numbers", () => {
+  const drafts = newDrafts();
+  drafts.set(2, { liking: 4 });
+  drafts.set("2:aroma", { words: [MORA] });
+  assert.deepEqual(drafts.dirty().sort(), [2, "2:aroma"].sort());
+  assert.deepEqual(drafts.get("2:aroma").words, [MORA]);
+});
+
+test("the screen follows the stage, then the coffee being shown", () => {
+  assert.equal(momentScreen(at(null)), "waiting");
+  assert.equal(momentScreen(at("tibio")), "moment");
+  assert.equal(momentScreen(at("cierre")), "cierre");
+  assert.equal(momentScreen(at("resultados")), "results");
+  const shown = (state) => at("resultados", { current: 1, coffees: [{ position: 1, state }] });
+  assert.equal(momentScreen(shown("recuento")), "count");
+  assert.equal(momentScreen(shown("revelado")), "reveal");
+
+  assert.equal(guestScreen(at("tibio"), true), "moment");
+  assert.equal(guestScreen(shown("recuento"), true), "count");
+  assert.equal(guestScreen(at("frio", { status: "terminada" }), true), "summary");
+  assert.equal(guestScreen(at("frio"), false), "join");
+
+  const cafes = { session: { status: "abierta", format: "cafes", stage: null }, current: 1, coffees: [{ position: 1, state: "abierto" }] };
+  assert.equal(guestScreen(cafes, true), "sheet");
+});
+
+test("only the current stage is open, and earlier ones are locked", () => {
+  const state = at("aroma");
+  assert.equal(keyOpen(state, "1:aroma"), true);
+  assert.equal(keyLocked(state, "1:aroma"), false);
+  assert.equal(keyOpen(state, "1:fragancia"), false);
+  assert.equal(keyLocked(state, "1:fragancia"), true);
+  assert.equal(keyOpen(state, "1:caliente"), false);
+  assert.equal(keyLocked(state, "1:caliente"), false);
+  assert.equal(keyOpen(state, 1), false);
+  assert.equal(keyLocked(state, 1), false);
+  assert.equal(keyOpen(state, "listo:aroma"), true);
+
+  const over = at("aroma", { status: "terminada" });
+  assert.equal(keyOpen(over, "1:aroma"), false);
+  assert.equal(keyLocked(over, "1:aroma"), true);
+});
+
+test("a phone that slept through two stages marks what it never sent as missed", () => {
+  const drafts = newDrafts();
+  drafts.set("1:fragancia", { words: [MORA] });
+  drafts.set("1:aroma", { words: [MIEL] });
+  assert.deepEqual(reconcileMoments(drafts, at("caliente")), []);
+  assert.equal(drafts.get("1:fragancia").missed, true);
+  assert.equal(drafts.get("1:aroma").missed, true);
+  assert.deepEqual(drafts.get("1:aroma").words, [MIEL]);
+  assert.deepEqual(drafts.dirty(), []);
+});
+
+test("the open stage's drafts are sent, and a locked Listo is simply counted", () => {
+  const drafts = newDrafts();
+  drafts.set("1:caliente", { words: [ROSA] });
+  drafts.set(listoKey("aroma"), { done: true });
+  drafts.set(listoKey("caliente"), { done: true });
+  drafts.set(1, { liking: 3 });
+  assert.deepEqual(reconcileMoments(drafts, at("caliente")).sort(), ["1:caliente", "listo:caliente"].sort());
+  assert.deepEqual(drafts.dirty().sort(), [1, "1:caliente", "listo:caliente"].sort());
+  assert.equal(drafts.get("listo:aroma").missed, undefined);
+});
+
+test("a draft the server already has is counted; an older server copy is kept beside it", () => {
+  const same = newDrafts();
+  same.set("1:fragancia", { words: [MORA] });
+  reconcileMoments(same, at("aroma", { coffees: [{ position: 1, state: "pendiente", moments: { fragancia: [MORA] }, answers: null }] }));
+  assert.deepEqual(same.dirty(), []);
+  assert.equal(same.get("1:fragancia").counted, undefined);
+  assert.equal(same.get("1:fragancia").missed, undefined);
+
+  const older = newDrafts();
+  older.set("1:fragancia", { words: [MORA] });
+  reconcileMoments(older, at("aroma", { coffees: [{ position: 1, state: "pendiente", moments: { fragancia: [FRESA] }, answers: null }] }));
+  assert.deepEqual(older.dirty(), []);
+  assert.deepEqual(older.get("1:fragancia").counted.words, [FRESA]);
+  assert.deepEqual(older.get("1:fragancia").words, [MORA]);
+
+  const cierre = newDrafts();
+  cierre.set(1, { liking: 4, text: "Rico" });
+  const server = { ...EMPTY, liking: 4, text: "Rico" };
+  reconcileMoments(cierre, at("resultados", { coffees: [{ position: 1, state: "pendiente", moments: {}, answers: server }] }));
+  assert.deepEqual(cierre.dirty(), []);
+  assert.equal(cierre.get(1).counted, undefined);
+});
+
+test("a draft whose save is in flight when its stage locks is left alone until it settles", () => {
+  const drafts = newDrafts();
+  drafts.set("1:fragancia", { words: [MORA] });
+  const state = at("aroma");
+  assert.deepEqual(reconcileMoments(drafts, state, (key) => key === "1:fragancia"), []);
+  assert.deepEqual(drafts.dirty(), ["1:fragancia"]);
+  assert.equal(drafts.get("1:fragancia").missed, undefined);
+  reconcileMoments(drafts, state, () => false);
+  assert.deepEqual(drafts.dirty(), []);
+  assert.equal(drafts.get("1:fragancia").missed, true);
+});
+
+test("the tab cups show the moment's picks, and at the cierre everything picked", () => {
+  const drafts = newDrafts();
+  drafts.set("1:fragancia", { words: [MORA] });
+  drafts.set("1:aroma", { words: [MORA, MIEL] });
+  drafts.set("2:aroma", { words: [ROSA] });
+  const coffees = [{ position: 1 }, { position: 2 }, { position: 3 }];
+  assert.deepEqual(tabCups(coffees, drafts, "aroma"), [
+    { position: 1, picks: [MORA, MIEL] },
+    { position: 2, picks: [ROSA] },
+    { position: 3, picks: [] },
+  ]);
+  assert.deepEqual(tabCups(coffees, drafts, null), [
+    { position: 1, picks: [MORA, MIEL] },
+    { position: 2, picks: [ROSA] },
+    { position: 3, picks: [] },
+  ]);
+});
+
+test("a strip keeps four families, shares add to one, and a surprise is not its word", () => {
+  const layer = {
+    moment: "aroma",
+    people: 4,
+    families: [
+      { id: "afrutado", count: 4, words: [{ id: MORA, count: 3 }, { id: FRESA, count: 1 }] },
+      { id: "dulce", count: 3, words: [{ id: MIEL, count: 1 }] },
+      { id: "floral", count: 2, words: [] },
+      { id: "no-en-esta-rueda", count: 2, words: [] },
+      { id: "especias", count: 1, words: [] },
+      { id: "tostado", count: 1, words: [] },
+    ],
+  };
+  const strip = stripSegments(layer, { hidden: [MORA, MIEL] });
+  assert.deepEqual(strip.map((s) => s.id), ["afrutado", "dulce", "floral", "especias"]);
+  assert.ok(Math.abs(strip.reduce((sum, s) => sum + s.share, 0) - 1) < 1e-9);
+  assert.equal(strip[0].share, 4 / 10);
+  assert.equal(strip[0].count, 4);
+  assert.equal(strip[0].word, FRESA);
+  assert.equal(strip[1].word, null);
+  assert.equal(strip[2].word, null);
+  assert.equal(stripSegments(layer, {})[0].word, MORA);
+  assert.equal(stripSegments(layer, { limit: 2 }).length, 2);
+  assert.deepEqual(stripSegments({ moment: "frio", people: 0, families: [] }, {}), []);
+});

@@ -47,5 +47,9 @@ export const cataApi = {
   state: (code, token, v, { signal } = {}) => request(`${at(code)}/state${query({ v })}`, { token, signal }),
   save: (code, token, position, answers, { signal } = {}) =>
     request(`${at(code)}/answers/${encodeURIComponent(position)}`, { method: "PUT", token, body: answers, signal }),
+  savePicks: (code, token, stage, position, words, { signal } = {}) =>
+    request(`${at(code)}/momentos/${encodeURIComponent(stage)}/${encodeURIComponent(position)}`, { method: "PUT", token, body: { words }, signal }),
+  listo: (code, token, stage, done, { signal } = {}) =>
+    request(`${at(code)}/listo/${encodeURIComponent(stage)}`, { method: "PUT", token, body: { done }, signal }),
   room: (code, key, v, { signal } = {}) => request(`${at(code)}/room${query({ v })}`, { token: key, signal }),
 };
