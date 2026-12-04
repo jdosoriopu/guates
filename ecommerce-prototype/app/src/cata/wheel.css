@@ -156,6 +156,7 @@ button.cata-wheel-pill {
   flex: 1;
   padding: 14px var(--space-4);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .cata-wheel-group {
   margin-top: var(--space-4);

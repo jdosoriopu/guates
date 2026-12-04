@@ -1521,6 +1521,42 @@ test("a guest reaches an outer word in two taps and removes it from the cup", as
   await guest.context().close();
 });
 
+test("the page under the sheet stays put, and is where it was when the sheet closes", async ({ page, browser }) => {
+  const { guest } = await openWheel(page, browser, "Cata que no se mueve");
+  for (const reducedMotion of ["reduce", "no-preference"]) {
+    await guest.emulateMedia({ reducedMotion });
+    const otros = tile(guest, "Otros");
+    await guest.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const y = await guest.evaluate(() => window.scrollY);
+    expect(y, "the page must scroll for this test to mean anything").toBeGreaterThan(0);
+    await guest.evaluate(() => window.scrollTo(0, Math.round(window.scrollY / 2)));
+    const at = await guest.evaluate(() => window.scrollY);
+    const top = async () => (await otros.boundingBox()).y;
+    const seen = await top();
+    // Opened from the keyboard: Playwright's click may scroll the page itself before it taps.
+    await otros.evaluate((el) => el.focus({ preventScroll: true }));
+    await guest.keyboard.press("Enter");
+    const dialog = guest.getByRole("dialog", { name: "Otros" });
+    await expect(dialog).toBeVisible();
+    expect(await top(), reducedMotion).toBe(seen);
+
+    // Past the end of the sheet's list, and on the scrim above it, a swipe must not reach the page.
+    const body = await dialog.locator(".cata-wheel-sheet-body").boundingBox();
+    await guest.mouse.move(body.x + body.width / 2, body.y + body.height / 2);
+    for (const dy of [4000, 4000, -4000, -4000]) await guest.mouse.wheel(0, dy);
+    await guest.mouse.move(body.x + body.width / 2, 20);
+    for (const dy of [-4000, 4000]) await guest.mouse.wheel(0, dy);
+    await guest.waitForTimeout(300);
+    expect(await top(), reducedMotion).toBe(seen);
+
+    await dialog.getByRole("button", { name: "Listo", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(otros).toBeFocused();
+    expect(await guest.evaluate(() => window.scrollY), reducedMotion).toBe(at);
+    expect(await top(), reducedMotion).toBe(seen);
+  }
+});
+
 test("a general answer comes back when its precise one is removed", async ({ page, browser }) => {
   const { guest } = await openWheel(page, browser, "Cata de lo general");
   await tile(guest, "Afrutado").click();

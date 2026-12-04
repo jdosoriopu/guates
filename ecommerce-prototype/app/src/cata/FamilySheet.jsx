@@ -45,6 +45,20 @@ export function FamilySheet({ family, picks, onToggle, onClose }) {
   const headingId = useId();
   const full = picks.length >= MAX_PICKS;
 
+  // The page under the sheet must not move. A phone ignores overflow: hidden on the page, so the body is pinned in place
+  // at its scrolled offset and the scroll is put back on close, instantly even where scrolling is smooth.
+  useEffect(() => {
+    const { body } = document;
+    const before = body.getAttribute("style");
+    const y = window.scrollY;
+    Object.assign(body.style, { position: "fixed", top: `-${y}px`, left: "0", right: "0" });
+    return () => {
+      if (before == null) body.removeAttribute("style");
+      else body.setAttribute("style", before);
+      window.scrollTo({ top: y, behavior: "instant" });
+    };
+  }, []);
+
   useEffect(() => headingRef.current?.focus(), []);
 
   const tap = (id, picked) => {
