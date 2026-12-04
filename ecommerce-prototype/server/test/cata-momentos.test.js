@@ -163,6 +163,15 @@ test("the cierre takes the scales, the liking and the text, and nothing before i
   assert.equal(answers.text, "Suave");
   assert.equal(answers.done, false);
 
+  for (const ignored of [{ words: ["chocolate"] }, { words: "mora" }, { done: "yes" }]) {
+    const res = await n.answer(token, 2, { liking: 2, ...ignored });
+    assert.equal(res.statusCode, 200, JSON.stringify(ignored));
+    const saved = (await n.state(token)).json().coffees[1].answers;
+    assert.equal(saved.liking, 2);
+    assert.deepEqual(saved.words, []);
+    assert.equal(saved.done, false);
+  }
+
   await n.stage("resultados");
   refused(await n.answer(token, 1, { liking: 5 }), 409, "locked");
 });

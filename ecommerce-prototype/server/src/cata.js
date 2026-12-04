@@ -647,7 +647,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       if (!momentos && (coffee.state === "recuento" || coffee.state === "revelado")) throw locked();
       if (!momentos && coffee.state !== "abierto") throw notOpen();
       // A cata by moments keeps its words in the moments and has Listo per stage, so the cierre row holds neither.
-      const a = momentos ? { ...parseAnswers(body, s), words: [], done: false } : parseAnswers(body, s);
+      const a = parseAnswers(momentos ? { ...body, words: [], done: false } : body, s);
       const prev = db.prepare("SELECT done FROM cata_answers WHERE guest_id = ? AND coffee_id = ?").get(guest.id, coffee.id);
       db.prepare(
         `INSERT INTO cata_answers (guest_id, coffee_id, words, sweetness, acidity, body, liking, text, done, updated_at)
