@@ -850,3 +850,125 @@ test("two taps: the room's answers first, then who it was", async ({ page, brows
 
   for (const p of [...phones, room]) await p.context().close();
 });
+
+// True when the element and every ancestor are fully opaque and unclipped: the entrance has reached its last frame.
+const SETTLED = (el) => {
+  for (let n = el; n; n = n.parentElement) {
+    const s = getComputedStyle(n);
+    if (s.opacity !== "1" || s.clipPath !== "none") return false;
+  }
+  return true;
+};
+const settled = (locator) => locator.evaluate(SETTLED);
+const longAnimations = (page) =>
+  page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && a.effect.getComputedTiming().endTime > 1).length);
+async function complete(page, ...locators) {
+  for (const locator of locators) await expect.poll(() => settled(locator), { timeout: 300 }).toBe(true);
+  expect(await longAnimations(page)).toBe(0);
+}
+
+test("with reduced motion every phone screen is complete at once", async ({ page, browser }) => {
+  const { code, h } = await openCata(page, "Cata quieta");
+  const guest = await joinAs(browser, code, "Ana");
+  await h.abrirCafe(1);
+  const question = (name) => guest.getByRole("heading", { name, exact: true });
+  await expect(question("¿A qué te huele y a qué te sabe?")).toBeVisible();
+
+  await guest.getByRole("button", { name: "miel", exact: true }).click();
+  expect(await longAnimations(guest)).toBe(0);
+  await next(guest, "Ahora, un sorbo");
+  await complete(guest, question("¿Cómo lo sientes?"), guest.getByRole("button", { name: "Seguir", exact: true }));
+  await guest.getByRole("radiogroup", { name: "Dulzor" }).getByRole("radio", { name: "3", exact: true }).click();
+  expect(await longAnimations(guest)).toBe(0);
+  await next(guest, "Atrás");
+  await complete(guest, question("¿A qué te huele y a qué te sabe?"), guest.getByRole("button", { name: "Ahora, un sorbo", exact: true }));
+  await fillSheet(guest);
+  await complete(guest, guest.getByText("suelta el teléfono y disfruta el café"), guest.getByRole("button", { name: "Cambiar mis respuestas" }));
+
+  await h.recuento(1);
+  await expect(heading(guest)).toHaveText("Esto encontró la sala");
+  await complete(guest, guest.getByText("En un momento sabremos qué café era."));
+
+  await h.revelar(1);
+  await expect(heading(guest)).toHaveText("Café 1 era…");
+  await complete(guest, guest.locator(".cata-reveal-name"), guest.getByRole("heading", { name: "Lo que encontraste tú" }));
+  await guest.context().close();
+});
+
+test("join and waiting carry the brand", async ({ page, browser }) => {
+  const { code } = await openCata(page, "Cata con marca");
+  const guest = await newPhone(browser);
+  await guest.goto(`/cata/${code}`);
+  await expect(guest.getByLabel("Tu nombre", { exact: true })).toBeVisible();
+  const brand = async (hand) => {
+    await expect(guest.locator(".cata-illustration")).toHaveCount(1);
+    await expect(guest.getByRole("img", { name: "Guates", exact: true })).toBeVisible();
+    await expect(guest.getByText(hand, { exact: true })).toBeVisible();
+  };
+  await brand("¿listo para catar?");
+  await join(guest, code, "Ana");
+  await brand("ya casi, ve oliendo");
+  await guest.context().close();
+});
+
+// Starts watching for a paragraph before it exists; records whether its first frame was already the last one, and when it settled.
+function watchFor(page, text) {
+  return page.evaluate(
+    ([text, settledSource]) => {
+      const settledNow = new Function(`return (${settledSource})`)();
+      const find = () => [...document.querySelectorAll("p")].find((p) => p.textContent === text);
+      const w = (window.__watch = {});
+      w.seen = new Promise((resolve) => {
+        const check = () => {
+          const el = find();
+          if (!el) return;
+          observer.disconnect();
+          w.seenAt = performance.now();
+          w.settledAtFirst = settledNow(el);
+          const tick = () => (settledNow(el) ? (w.shownAt = performance.now()) : requestAnimationFrame(tick));
+          tick();
+          resolve();
+        };
+        const observer = new MutationObserver(check);
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+        check();
+      });
+    },
+    [text, SETTLED.toString()],
+  );
+}
+const watched = (page) => page.evaluate(() => window.__watch.seen.then(() => {
+      const { seenAt, shownAt, settledAtFirst } = window.__watch;
+      return { seenAt, shownAt, settledAtFirst, now: performance.now() };
+    }));
+
+test("turning on reduced motion mid-sequence shows the last beat at once", async ({ page, browser }) => {
+  const CLOSING = "En un momento sabremos qué café era.";
+  const { code, h } = await openCata(page, "Cata en movimiento");
+  const ana = await joinAs(browser, code, "Ana");
+  const beto = await joinAs(browser, code, "Beto");
+  await ana.emulateMedia({ reducedMotion: "no-preference" });
+  await h.abrirCafe(1);
+  for (const phone of [ana, beto]) await fillSheet(phone, { words: ["miel"] });
+  await watchFor(ana, CLOSING);
+  await watchFor(beto, CLOSING);
+  await h.recuento(1);
+
+  // The count's closing line is its third beat: 600 ms in, then a 400 ms rise.
+  const playing = await watched(ana);
+  expect(playing.settledAtFirst, "the closing line waits its turn").toBe(false);
+  expect(playing.shownAt, "still playing when motion is turned off").toBeUndefined();
+  expect(playing.now - playing.seenAt, "caught early enough to interrupt").toBeLessThan(500);
+  await ana.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(() => ana.evaluate(() => window.__watch.shownAt)).toBeDefined();
+  const after = await ana.evaluate(() => ({ seenAt: window.__watch.seenAt, shownAt: window.__watch.shownAt }));
+  expect(after.shownAt - playing.now, "shown at once").toBeLessThan(250);
+  expect(after.shownAt - playing.seenAt, "sooner than the sequence would have").toBeLessThan(900);
+  await ana.waitForTimeout(1200);
+  expect(await settled(ana.getByText(CLOSING))).toBe(true);
+
+  // Reduced from the start: the very first frame of the count already shows its last part.
+  const still = await watched(beto);
+  expect(still.settledAtFirst).toBe(true);
+  for (const p of [ana, beto]) await p.context().close();
+});

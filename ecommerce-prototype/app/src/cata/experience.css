@@ -23,6 +23,7 @@
   flex-direction: column;
   min-height: 100vh;
   min-height: 100dvh;
+  overflow-x: clip;
   background: var(--step-ground);
   color: var(--step-ink);
   transition: background-color 120ms ease, color 120ms ease;
@@ -62,6 +63,12 @@
   flex: 1;
   padding-block: var(--space-6) var(--space-4);
 }
+.cata-step-slide--forward {
+  animation: cata-from-right var(--cata-step) var(--cata-ease) backwards;
+}
+.cata-step-slide--back {
+  animation: cata-from-left var(--cata-step) var(--cata-ease) backwards;
+}
 .cata-hand {
   margin: 0 0 var(--space-1);
   font: 400 24px/28px var(--font-brush);
@@ -97,6 +104,7 @@
 .cata-chip[aria-pressed="true"] {
   background: var(--step-ink);
   color: var(--step-ground);
+  animation: cata-pop 240ms var(--cata-pop);
 }
 
 .cata-scale {
@@ -132,11 +140,13 @@
   inset: 6px 9px;
   background: currentColor;
   opacity: 0.5;
+  transition: opacity var(--cata-quick) ease, transform 240ms var(--cata-pop);
   -webkit-mask: url("../../../../guates-design-system/assets/Ornaments/grano-tostion.svg") center / contain no-repeat;
   mask: url("../../../../guates-design-system/assets/Ornaments/grano-tostion.svg") center / contain no-repeat;
 }
 .cata-bean.is-on::after {
   opacity: 1;
+  transform: rotate(-12deg) scale(1.12);
 }
 
 .cata-step .cata-textarea {
@@ -197,4 +207,72 @@
   color: var(--step-ink);
   border-style: dashed;
   cursor: not-allowed;
+}
+
+/* Join and waiting open on the brand: logo, one drawing and a handwritten line on sol de sabana. */
+.cata-welcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-6);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--sol-de-sabana);
+  color: var(--cafe-de-origen);
+}
+.cata-welcome-logo {
+  --logo-h: 48px;
+  margin: 0;
+}
+.cata-welcome-art {
+  line-height: 0;
+}
+.cata-welcome .cata-hand {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Parts that arrive one after another (useBeats): waiting ones keep their space, unseen. */
+.cata-beat {
+  opacity: 0;
+}
+.cata-beat.is-in {
+  opacity: 1;
+  animation: cata-rise var(--cata-step) var(--cata-ease) backwards;
+}
+
+@keyframes cata-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+}
+@keyframes cata-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-32px);
+  }
+}
+@keyframes cata-pop {
+  50% {
+    transform: scale(1.08);
+  }
+}
+@keyframes cata-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+/* Every state shows its last frame at once: no first frame of an animation is ever painted. */
+@media (prefers-reduced-motion: reduce) {
+  .cata-step-slide--forward,
+  .cata-step-slide--back,
+  .cata-chip[aria-pressed="true"],
+  .cata-beat.is-in {
+    animation: none;
+  }
 }

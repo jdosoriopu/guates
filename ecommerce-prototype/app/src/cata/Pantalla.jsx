@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo } from "react";
 import { cataApi } from "./api.js";
 import { usePolling } from "./usePolling.js";
 import { RevealCard } from "./RevealCard.jsx";
 import { GroupPicture } from "./GroupPicture.jsx";
-import { recolour } from "./Illustration.jsx";
+import { Logo } from "./Logo.jsx";
 import { Qr, guestUrl } from "./Qr.jsx";
 import { peopleInside, readyCount, roomKey, roomScreen } from "./room-logic.js";
 import { safeStorage } from "./storage.js";
@@ -11,22 +11,6 @@ import { safeStorage } from "./storage.js";
 const QR_LABEL = "Código QR para entrar a la cata";
 
 const OFFLINE = "Sin conexión, seguimos intentando.";
-
-function Logo() {
-  const [markup, setMarkup] = useState(null);
-  useEffect(() => {
-    let live = true;
-    // A logo that cannot load (a deploy replaced its chunk, the signal dropped) leaves its space empty.
-    import("../../../../guates-design-system/assets/Logos/guates-logo-alternativo.svg?raw").then(
-      (m) => live && setMarkup(recolour(m.default)),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-  return <span className="cata-room-logo" role="img" aria-label="Guates" dangerouslySetInnerHTML={markup ? { __html: markup } : undefined} />;
-}
 
 function Address({ code }) {
   return (

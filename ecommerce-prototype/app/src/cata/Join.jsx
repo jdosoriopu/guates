@@ -1,4 +1,19 @@
 import React, { forwardRef, useState } from "react";
+import { Illustration } from "./Illustration.jsx";
+import { Logo } from "./Logo.jsx";
+
+// The brand block that opens the join and waiting screens.
+export function Welcome({ hand }) {
+  return (
+    <div className="cata-welcome">
+      <Logo className="cata-room-logo cata-welcome-logo" />
+      <span className="cata-welcome-art" aria-hidden="true">
+        <Illustration name="granos" color="cafe-de-origen" size={96} />
+      </span>
+      <p className="cata-hand">{hand}</p>
+    </div>
+  );
+}
 
 export const Join = forwardRef(function Join({ name, notice, onJoin }, headingRef) {
   const [value, setValue] = useState("");
@@ -21,6 +36,7 @@ export const Join = forwardRef(function Join({ name, notice, onJoin }, headingRe
   return (
     <section>
       {notice && <p className="cata-notice">{notice}</p>}
+      <Welcome hand="¿listo para catar?" />
       <h1 ref={headingRef} tabIndex={-1} className="cata-h1">
         {name}
       </h1>

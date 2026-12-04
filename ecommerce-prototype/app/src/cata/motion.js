@@ -47,3 +47,5 @@ export function useBeats(count, { play, gap }) {
   );
   return shownBeat({ count, play, reduced, beat });
 }
+
+export const beatClass = (n, reached) => (n <= reached ? "cata-beat is-in" : "cata-beat");

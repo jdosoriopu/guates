@@ -5,7 +5,7 @@ import { coffeeOpen, guestScreen, leaveCata, nameStore, reconcile } from "./gues
 import { safeStorage } from "./storage.js";
 import { createSaveQueue } from "./save-queue.js";
 import { usePolling } from "./usePolling.js";
-import { Join } from "./Join.jsx";
+import { Join, Welcome } from "./Join.jsx";
 import { Sheet } from "./Sheet.jsx";
 import { RevealCard } from "./RevealCard.jsx";
 import { Summary } from "./Summary.jsx";
@@ -159,6 +159,7 @@ function GuestSession({ code, token, drafts, persistent, guestName, notice, focu
       case "waiting":
         return (
           <section>
+            <Welcome hand="ya casi, ve oliendo" />
             <p className="cata-hint">{session.name}</p>
             <h1 ref={headingRef} tabIndex={-1} className="cata-h1">
               {guestName ? `Ya estás dentro, ${guestName}.` : "Ya estás dentro."}

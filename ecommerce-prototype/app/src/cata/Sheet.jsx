@@ -2,6 +2,7 @@ import React, { forwardRef, useEffect, useRef, useState } from "react";
 import { hasContent } from "./drafts.js";
 import { Illustration } from "./Illustration.jsx";
 import { Scale } from "./Scale.jsx";
+import { beatClass, useBeats } from "./motion.js";
 import { DONE, STEPS, firstStep } from "./sheet-steps.js";
 
 const SCALES = [
@@ -16,6 +17,7 @@ const STATUS = { saving: "Guardando…", saved: "Guardado" };
 
 export const Sheet = forwardRef(function Sheet({ position, total, words, answers, status, message, onChange }, headingRef) {
   const [step, setStep] = useState(() => firstStep(answers));
+  const [back, setBack] = useState(false);
   const arrived = useRef(false);
   const touched = useRef(false);
   const restored = useRef(false);
@@ -35,6 +37,7 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
 
   const go = (next) => {
     touched.current = true;
+    setBack(next !== "done" && (step === "done" || next < step));
     setStep(next);
   };
   const change = (patch) => {
@@ -45,9 +48,10 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
     change({ words: answers.words.includes(word) ? answers.words.filter((w) => w !== word) : [...answers.words, word] });
 
   const done = step === "done";
+  const reached = useBeats(3, { play: done, gap: 250 });
   const look = done ? DONE : STEPS[step];
-  const heading = (text) => (
-    <h2 ref={headingRef} tabIndex={-1} className="cata-step-question">
+  const heading = (text, className = "") => (
+    <h2 ref={headingRef} tabIndex={-1} className={`cata-step-question ${className}`.trim()}>
       {text}
     </h2>
   );
@@ -100,15 +104,17 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
 
       {done ? (
         <div key="done" className="cata-step-slide cata-step-done">
-          <span className="cata-done-art" aria-hidden="true">
+          <span className={`cata-done-art ${beatClass(1, reached)}`} aria-hidden="true">
             <Illustration name="cafetera" color={DONE.accent} size={144} />
           </span>
-          {heading("Listo.")}
-          <p className="cata-hand">{DONE.hand}</p>
-          <p>Puedes cambiar tus respuestas hasta que mostremos el resultado.</p>
+          {heading("Listo.", beatClass(2, reached))}
+          <div className={beatClass(3, reached)}>
+            <p className="cata-hand">{DONE.hand}</p>
+            <p>Puedes cambiar tus respuestas hasta que mostremos el resultado.</p>
+          </div>
         </div>
       ) : (
-        <div key={look.key} className="cata-step-slide">
+        <div key={look.key} className={`cata-step-slide cata-step-slide--${back ? "back" : "forward"}`}>
           <p className="cata-hand">{look.hand}</p>
           {heading(QUESTIONS[look.key])}
           {content[look.key]}
