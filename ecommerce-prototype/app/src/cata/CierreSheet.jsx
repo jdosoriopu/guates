@@ -13,11 +13,12 @@ const CIERRE_STEPS = STEPS.filter((s) => s.key === "feel" || s.key === "liking")
 const PANEL = "cata-cierre-panel";
 
 export const CierreSheet = forwardRef(function CierreSheet(
-  { total, coffees, drafts, done, status, message, onChange, onDone },
+  { total, coffees, drafts, done, arrived, status, message, onChange, onDone },
   headingRef,
 ) {
   const [current, setCurrent] = useState(coffees[0]?.position ?? 1);
   const [step, setStep] = useState(0);
+  const [notice, setNotice] = useState(arrived ? "Empezamos: cierre." : "");
   const moved = useRef(false);
   const look = done ? DONE : CIERRE_STEPS[step];
   const answers = drafts.get(draftKey(current));
@@ -58,9 +59,14 @@ export const CierreSheet = forwardRef(function CierreSheet(
     <section
       className={`cata-step cata-moment cata-step--${done ? "done" : look.key}`}
       style={{ "--step-ground": `var(--${look.ground})`, "--step-ink": `var(--${look.ink})` }}
+      onPointerDown={() => notice && setNotice("")}
+      onKeyDown={() => notice && setNotice("")}
     >
       <header className="cata-moment-top">
         <StageMark stage="cierre" />
+        <p role="status" className="cata-moment-notice">
+          {notice}
+        </p>
         {!done && <CoffeeTabs cups={tabCups(coffees, drafts, null)} current={current} onSelect={select} label="Cafés" panelId={PANEL} />}
       </header>
 

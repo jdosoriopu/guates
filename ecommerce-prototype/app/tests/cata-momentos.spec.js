@@ -273,6 +273,7 @@ test("a guest who arrives at the cierre can still answer", async ({ page, browse
   await expect(question(guest, "¿Cómo lo sientes?")).toBeVisible();
   await expect(tab(guest, 1).locator("path")).toHaveCount(0);
   await expect(tab(guest, 2).locator("path")).toHaveCount(0);
+  await expect(guest.getByText("Empezamos: cierre.")).toHaveCount(0);
 
   await tab(guest, 2).click();
   await guest.getByRole("button", { name: "Seguir", exact: true }).click();
@@ -305,5 +306,25 @@ test("after the cierre the phone waits for the results", async ({ page, browser 
   const own = guest.getByRole("article", { name: "Café 1 era…" }).getByRole("region", { name: "Lo que encontraste tú" });
   await expect(own).toContainText("2 de 5");
   await expect(own).toContainText("Tus últimos cambios no alcanzaron a entrar en el resultado del grupo.");
+  await guest.context().close();
+});
+
+test("the cierre arrives over an open family sheet and is announced", async ({ page, browser }) => {
+  const { h, guest } = await openMoment(page, browser, { name: "Cata que llega al cierre" });
+  for (const stage of ["aroma", "caliente", "tibio", "frio"]) await h.etapa(stage);
+  await expect(guest.getByRole("heading", { level: 1 })).toContainText("Frío");
+  await tile(guest, "Afrutado").click();
+  const dialog = guest.getByRole("dialog", { name: "Afrutado" });
+  await expect(dialog).toBeVisible();
+
+  await h.etapa("cierre");
+  await expect(dialog).toHaveCount(0);
+  await expect(guest.getByRole("heading", { level: 1 })).toContainText("Cierre");
+  await expect(question(guest, "¿Cómo lo sientes?")).toBeFocused();
+  await expect(guest.getByRole("status").filter({ hasText: "Empezamos: cierre." })).toHaveCount(1);
+
+  // The notice stays until the guest's next tap.
+  await tab(guest, 2).click();
+  await expect(guest.getByText("Empezamos: cierre.")).toHaveCount(0);
   await guest.context().close();
 });

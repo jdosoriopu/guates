@@ -229,6 +229,7 @@ function GuestSession({ code, token, drafts, persistent, guestName, notice, focu
             coffees={data.coffees}
             drafts={drafts}
             done={stageDone(stage)}
+            arrived={stage !== firstStage.current}
             status={save.status}
             message={save.message}
             onChange={(position, patch) => change(draftKey(position), patch)}
