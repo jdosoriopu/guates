@@ -469,6 +469,87 @@
   font-weight: 700;
 }
 
+/* The guest's summary opens with the night's shared facts, as plain lines. */
+.cata-summary-night {
+  margin: 0 0 var(--space-6);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--luz-de-manana);
+  color: var(--cafe-de-origen);
+}
+.cata-summary-night p {
+  margin: 0;
+  font-weight: 500;
+}
+.cata-summary-night p + p {
+  margin-top: var(--space-1);
+}
+
+/* The end of the night: one part at a time (RoomFinale), each arriving as the one before leaves. */
+.cata-room-part.is-in {
+  animation: cata-rise var(--cata-stage) var(--cata-ease) backwards;
+}
+.cata-room--finale {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.cata-room-favourites {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: clamp(16px, 3vw, 64px);
+  margin: 0;
+  padding: 0;
+}
+.cata-room-favourites li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 36vw;
+  padding: clamp(24px, 3vw, 56px);
+  border-radius: var(--radius-lg);
+  font-size: clamp(24px, 2vw, 38px);
+  line-height: 0;
+}
+.cata-room-favourites .cata-room-name {
+  margin: var(--space-4) 0 var(--space-2);
+  line-height: 1.05;
+}
+.cata-room-favourites .cata-room-detail {
+  margin: 0;
+  line-height: 1.3;
+}
+.cata-room-night-word {
+  font: 400 clamp(72px, 10vw, 200px) / 1.1 var(--font-brush);
+  color: var(--naranja-tostion);
+  overflow-wrap: anywhere;
+}
+.cata-room-surprise-cards {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: clamp(16px, 2.4vw, 48px);
+  margin: 0;
+  padding: 0;
+}
+.cata-room-surprise-cards li {
+  padding: clamp(12px, 1.6vw, 32px) clamp(20px, 2.4vw, 48px);
+  border-radius: var(--radius-lg);
+  background: var(--sol-de-sabana);
+  color: var(--cafe-de-origen);
+  font: 400 clamp(40px, 4.6vw, 88px) / 1.1 var(--font-brush);
+  overflow-wrap: anywhere;
+  transform: rotate(-3deg);
+}
+.cata-room-surprise-cards li:nth-child(even) {
+  transform: rotate(2deg);
+}
+
 @keyframes cata-from-right {
   from {
     opacity: 0;

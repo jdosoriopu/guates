@@ -1070,3 +1070,75 @@ test("a reloaded room screen shows the finished picture", async ({ page, browser
 
   for (const p of [...phones, room]) await p.context().close();
 });
+
+async function terminarDesdeElPanel(page, id) {
+  await page.goto(`/equipo/catas/${id}`);
+  await page.getByRole("button", { name: "Terminar la cata" }).click();
+  await page.getByRole("button", { name: "Sí, terminarla" }).click();
+  await expect(page.getByText("Terminada", { exact: true })).toBeVisible();
+}
+
+test("the night ends with what the room did together", async ({ page, browser }) => {
+  const { id, code, roomKey, h } = await openCata(page, "Cata que se despide");
+  const ana = await joinAs(browser, code, "Ana");
+  const room = await newScreen(browser);
+  await room.emulateMedia({ reducedMotion: "no-preference" });
+  await room.goto(`/cata/${code}/pantalla#k=${encodeURIComponent(roomKey)}`);
+  await expect(heading(room)).toHaveText("Cata que se despide");
+
+  for (const [position, liking] of [[1, 5], [2, 2]]) {
+    await h.abrirCafe(position);
+    await expect(heading(ana)).toHaveText(`Café ${position} de 2`);
+    await fillSheet(ana, { words: ["miel"], liking });
+    await expect(room.getByText("1 de 1 listos")).toBeVisible();
+    await h.recuento(position);
+    await h.revelar(position);
+    await expect(heading(room)).toHaveText(`Café ${position} era…`);
+  }
+
+  await terminarDesdeElPanel(page, id);
+  const favourite = room.getByRole("heading", { name: "El favorito de la sala" });
+  await expect(favourite).toBeVisible();
+  await expect(room.locator("main")).toContainText("Geisha Feria");
+  await expect(room.locator("main")).not.toContainText("Lote sorpresa");
+  await expect(room.locator("body")).not.toContainText("Ana");
+
+  await expect(room.getByRole("heading", { name: "La palabra de la noche" })).toBeVisible({ timeout: 10_000 });
+  await expect(room.getByText("miel", { exact: true })).toBeVisible();
+  await expect(favourite).toHaveCount(0);
+  await expect(room.getByRole("heading", { name: "Las sorpresas" })).toHaveCount(0);
+
+  await expect(room.getByText("Gracias por catar con Guates")).toBeVisible({ timeout: 10_000 });
+  await expect(room.getByText("Donde empieza otro mapa del café")).toBeVisible();
+  await expect(room.getByRole("heading", { name: "La palabra de la noche" })).toHaveCount(0);
+
+  await expect(heading(ana)).toHaveText("Tu cata");
+  const line = ana.getByText("El favorito de la sala: El Elegante", { exact: true });
+  await expect(line).toBeVisible();
+  await expect(ana.getByText("La palabra de la noche: miel", { exact: true })).toBeVisible();
+  await expect(ana.getByText(/^Las sorpresas/)).toHaveCount(0);
+  const first = ana.getByRole("article", { name: "Café 1 era…" });
+  expect((await line.boundingBox()).y).toBeLessThan((await first.boundingBox()).y);
+
+  await ana.context().close();
+  await room.context().close();
+});
+
+test("a cata finished before any reveal goes straight to the thanks", async ({ page, browser }) => {
+  const { id, code, roomKey, h } = await openCata(page, "Cata sin revelar");
+  const ana = await joinAs(browser, code, "Ana");
+  const room = await newScreen(browser);
+  await room.emulateMedia({ reducedMotion: "no-preference" });
+  await room.goto(`/cata/${code}/pantalla#k=${encodeURIComponent(roomKey)}`);
+  await h.abrirCafe(1);
+  await expect(heading(room)).toHaveText("Café 1 de 2");
+
+  await terminarDesdeElPanel(page, id);
+  await expect(room.getByText("Gracias por catar con Guates")).toBeVisible();
+  await expect(room.getByRole("heading", { name: "El favorito de la sala" })).toHaveCount(0);
+  await expect(room.getByRole("heading", { name: "La palabra de la noche" })).toHaveCount(0);
+  await expect(heading(ana)).toHaveText("Tu cata");
+  await expect(ana.getByText(/^El favorito de la sala/)).toHaveCount(0);
+  await ana.context().close();
+  await room.context().close();
+});

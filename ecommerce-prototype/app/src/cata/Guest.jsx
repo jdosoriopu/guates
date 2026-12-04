@@ -190,7 +190,7 @@ function GuestSession({ code, token, drafts, persistent, guestName, notice, focu
           </RevealCard>
         );
       default:
-        return <Summary ref={headingRef} name={session.name} coffees={data.coffees} ownFor={ownFor} />;
+        return <Summary ref={headingRef} name={session.name} coffees={data.coffees} ownFor={ownFor} finale={data.finale} />;
     }
   };
 

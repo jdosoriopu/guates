@@ -2,6 +2,8 @@
 
 Date: 2026-12-03. Status: draft for approval.
 
+The sheet, the reveal and the end of the night are now described in [the cata experience design](2026-12-03-guates-cata-experience-design.md); where the two differ, that one is current.
+
 ## Intent
 
 Guates Coffee Roasters is growing and will host *catas de café* (coffee tastings) as special events, so customers enjoy the experience and leave knowing more about Guates and about coffee. This is the phone companion for those events.

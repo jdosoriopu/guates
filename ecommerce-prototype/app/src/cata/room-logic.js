@@ -44,3 +44,11 @@ export function roomKey({ storage, code, fromUrl }) {
     return fromUrl ?? "";
   }
 }
+
+export function finaleParts(finale) {
+  const parts = [];
+  if (finale?.favourite?.length) parts.push("favourite");
+  if (finale?.word) parts.push("word");
+  if (finale?.surprises?.length) parts.push("surprises");
+  return [...parts, "thanks"];
+}

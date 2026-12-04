@@ -13,7 +13,7 @@ import { createPoller } from "../src/cata/poller.js";
 import { ApiError, cataApi } from "../src/cata/api.js";
 import { coffeeLocked, coffeeOpen, guestScreen, onlyYours, ownNote, reconcile, leaveCata, nameStore, sharedWith } from "../src/cata/guest-logic.js";
 import { createSaveQueue } from "../src/cata/save-queue.js";
-import { barsFor, beansFor, echoedInNotes, roomKeyOf, roomScreen, roomKey, peopleInside, readyCount, sawTheChange } from "../src/cata/room-logic.js";
+import { barsFor, beansFor, echoedInNotes, finaleParts, roomKeyOf, roomScreen, roomKey, peopleInside, readyCount, sawTheChange } from "../src/cata/room-logic.js";
 import { qrModules } from "../src/cata/qr.js";
 import { STEPS, DONE, firstStep } from "../src/cata/sheet-steps.js";
 import { runBeats, shownBeat, watchReducedMotion } from "../src/cata/motion.js";
@@ -1144,4 +1144,13 @@ test("a room word is echoed in Guates's notes whatever the accents or case", () 
   assert.equal(echoedInNotes("jazmin", "Jazmín y durazno en almíbar"), true);
   assert.equal(echoedInNotes("miel", "Jazmín y durazno"), false);
   assert.equal(echoedInNotes("miel", null), false);
+});
+
+test("the finale skips what the night did not have", () => {
+  const identity = { name: "Geisha Feria", contentKey: "el_elegante", process: "lavado", guatesNotes: "Jazmín" };
+  const full = { favourite: [{ position: 1, identity, liking: 4.5 }], word: { word: "miel", count: 3 }, surprises: ["panela"] };
+  assert.deepEqual(finaleParts(full), ["favourite", "word", "surprises", "thanks"]);
+  assert.deepEqual(finaleParts({ ...full, word: null }), ["favourite", "surprises", "thanks"]);
+  assert.deepEqual(finaleParts({ favourite: [], word: null, surprises: [] }), ["thanks"]);
+  assert.deepEqual(finaleParts(undefined), ["thanks"]);
 });

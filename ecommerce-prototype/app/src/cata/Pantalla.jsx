@@ -5,6 +5,7 @@ import { Beans } from "./Beans.jsx";
 import { Logo } from "./Logo.jsx";
 import { Qr, guestUrl } from "./Qr.jsx";
 import { RoomCount } from "./RoomCount.jsx";
+import { RoomFinale } from "./RoomFinale.jsx";
 import { RoomReveal } from "./RoomReveal.jsx";
 import { peopleInside, readyCount, roomKey, roomKeyOf, roomScreen, sawTheChange } from "./room-logic.js";
 import { safeStorage } from "./storage.js";
@@ -98,13 +99,7 @@ export function Pantalla({ code, urlKey }) {
       case "reveal":
         return <RoomReveal key={reveal.position} position={reveal.position} identity={reveal.identity} group={reveal.group} play={play} />;
       default:
-        return (
-          <div className="cata-room cata-room--over">
-            <Logo />
-            <h1 className="cata-room-title">Gracias por catar con Guates</h1>
-            <p className="cata-room-hand">Donde empieza otro mapa del café</p>
-          </div>
-        );
+        return <RoomFinale finale={data.finale} play={play} />;
     }
   };
 
