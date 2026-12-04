@@ -4,12 +4,16 @@ import { createDrafts } from "./drafts.js";
 import { coffeeOpen, guestScreen, leaveCata, nameStore, reconcile } from "./guest-logic.js";
 import { safeStorage } from "./storage.js";
 import { createSaveQueue } from "./save-queue.js";
+import { draftKey, keyOpen, listoKey, parseKey, reconcileMoments } from "./moment-logic.js";
+import { MomentSheet } from "./MomentSheet.jsx";
 import { usePolling } from "./usePolling.js";
 import { Join, Welcome } from "./Join.jsx";
 import { Sheet } from "./Sheet.jsx";
 import { RevealCard } from "./RevealCard.jsx";
 import { Summary } from "./Summary.jsx";
 import { Count } from "./Count.jsx";
+
+const byMoments = (state) => state?.session?.format === "momentos";
 
 const REMOVED = "Ya no estás en esta cata. Si fue un error, vuelve a entrar con tu nombre.";
 const OFFLINE = "Sin conexión, seguimos intentando.";
@@ -67,8 +71,13 @@ function GuestSession({ code, token, drafts, persistent, guestName, notice, focu
     () =>
       createSaveQueue({
         drafts,
-        save: (position, answers, opts) => cataApi.save(code, token, position, answers, opts),
-        isOpen: (position) => coffeeOpen(latest.current, position),
+        save: (key, answers, opts) => {
+          const { listo, position, moment } = parseKey(key);
+          if (listo) return cataApi.listo(code, token, listo, answers.done, opts);
+          if (moment) return cataApi.savePicks(code, token, moment, position, answers.words, opts);
+          return cataApi.save(code, token, position, answers, opts);
+        },
+        isOpen: (key) => (byMoments(latest.current) ? keyOpen(latest.current, key) : coffeeOpen(latest.current, key)),
         persistent,
         onStatus: setSave,
         onRemoved,
@@ -85,21 +94,32 @@ function GuestSession({ code, token, drafts, persistent, guestName, notice, focu
   settle.current = () => {
     const state = latest.current;
     if (!state?.coffees) return;
-    for (const position of reconcile(drafts, state, queue.busy)) queue.send(position);
+    const settled = byMoments(state) ? reconcileMoments(drafts, state, queue.busy) : reconcile(drafts, state, queue.busy);
+    for (const key of settled) queue.send(key);
     redraw();
   };
 
   useEffect(() => {
     if (!data?.coffees) return;
-    // A new phone for the same guest picks up what the server already has for the open coffee.
+    // A new phone for the same guest picks up what the server already has for the open coffee, or for the current stage.
+    const { stage, status } = data.session;
     for (const c of data.coffees) {
-      if (c.state === "abierto" && c.answers && !drafts.all()[c.position]) drafts.adopt(c.position, c.answers);
+      if (byMoments(data)) {
+        if (status !== "abierta") continue;
+        if (stage === "cierre" && c.answers && !drafts.all()[c.position]) drafts.adopt(c.position, c.answers);
+        const key = draftKey(c.position, stage);
+        if (c.moments?.[stage] && !drafts.all()[key]) drafts.adopt(key, { words: c.moments[stage] });
+      } else if (c.state === "abierto" && c.answers && !drafts.all()[c.position]) drafts.adopt(c.position, c.answers);
     }
     settle.current();
   }, [data, drafts]);
 
   const screen = data ? guestScreen(data, Boolean(token)) : null;
-  const screenKey = screen && `${screen}:${data.current ?? ""}`;
+  const stage = data?.session.stage ?? null;
+  const screenKey = screen && `${screen}:${data.current ?? ""}:${stage ?? ""}`;
+  // The stage this phone first saw; any later one arrived while the guest was here and is announced.
+  const firstStage = useRef(undefined);
+  if (data && firstStage.current === undefined) firstStage.current = stage;
   const seen = useRef(focusFirst ? null : undefined);
   useEffect(() => {
     if (!screenKey) return;
@@ -107,11 +127,12 @@ function GuestSession({ code, token, drafts, persistent, guestName, notice, focu
     seen.current = screenKey;
   }, [screenKey]);
 
-  const change = (position, patch) => {
-    drafts.set(position, patch);
+  const change = (key, patch) => {
+    drafts.set(key, patch);
     redraw();
-    queue.change(position);
+    queue.change(key);
   };
+  const stageDone = (s) => (drafts.all()[listoKey(s)] ? drafts.get(listoKey(s)).done : (data?.done ?? []).includes(s));
 
   const ownFor = (coffee) => (drafts.all()[coffee.position] ? drafts.get(coffee.position) : coffee.answers);
 
@@ -181,6 +202,32 @@ function GuestSession({ code, token, drafts, persistent, guestName, notice, focu
             message={save.message}
             onChange={(patch) => change(current.position, patch)}
           />
+        );
+      case "moment":
+        return (
+          <MomentSheet
+            key={stage}
+            ref={headingRef}
+            stage={stage}
+            coffees={data.coffees}
+            drafts={drafts}
+            done={stageDone(stage)}
+            arrived={stage !== firstStage.current}
+            status={save.status}
+            message={save.message}
+            onPicks={(position, words) => change(draftKey(position, stage), { words })}
+            onDone={(done) => change(listoKey(stage), { done })}
+          />
+        );
+      case "cierre":
+      case "results":
+        return (
+          <section>
+            <h1 ref={headingRef} tabIndex={-1} className="cata-h1">
+              {session.name}
+            </h1>
+            <p>{screen === "cierre" ? "Ya casi cerramos." : "Ya vienen los resultados."}</p>
+          </section>
         );
       case "count":
         return <Count ref={headingRef} group={current.group} own={ownFor(current)} />;

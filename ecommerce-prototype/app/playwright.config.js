@@ -7,10 +7,10 @@ export default defineConfig({
   workers: 2,
   use: { baseURL: "http://127.0.0.1:4174", trace: "retain-on-failure" },
   projects: [
-    { name: "desktop", testIgnore: ["equipo.spec.js", "cata.spec.js"], use: { ...devices["Desktop Chrome"] } },
+    { name: "desktop", testIgnore: ["equipo.spec.js", "cata.spec.js", "cata-momentos.spec.js"], use: { ...devices["Desktop Chrome"] } },
     {
       name: "mobile",
-      testIgnore: ["equipo.spec.js", "cata.spec.js"],
+      testIgnore: ["equipo.spec.js", "cata.spec.js", "cata-momentos.spec.js"],
       use: { ...devices["iPhone 13"], defaultBrowserType: "chromium" },
     },
     // The dashboard edits shared shipping rates, so it runs on a phone after the store specs finish.
@@ -23,7 +23,7 @@ export default defineConfig({
     // Runs after equipo because /api/test/owner resets every login session.
     {
       name: "cata",
-      testMatch: "cata.spec.js",
+      testMatch: ["cata.spec.js", "cata-momentos.spec.js"],
       dependencies: ["equipo"],
       use: { ...devices["iPhone 13"], defaultBrowserType: "chromium" },
     },

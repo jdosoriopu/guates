@@ -19,8 +19,8 @@ async function call(page, method, path, data) {
   return res.status() === 204 ? null : res.json();
 }
 
-export async function createCata(page, { name, coffees, vocabulary = "lista" }) {
-  const created = await call(page, "POST", "", { name, vocabulary });
+export async function createCata(page, { name, coffees, vocabulary = "lista", format = "cafes" }) {
+  const created = await call(page, "POST", "", { name, vocabulary, format });
   await call(page, "PUT", `/${created.id}`, { name, date: null, place: null, words: created.words, coffees });
   return { id: created.id, code: created.code, roomKey: created.roomKey };
 }
@@ -28,6 +28,7 @@ export async function createCata(page, { name, coffees, vocabulary = "lista" }) 
 export function host(page, id) {
   return {
     abrir: () => call(page, "POST", `/${id}/abrir`),
+    etapa: (stage) => call(page, "POST", `/${id}/etapas/${stage}`),
     abrirCafe: (position) => call(page, "POST", `/${id}/cafes/${position}/abrir`),
     recuento: (position) => call(page, "POST", `/${id}/cafes/${position}/recuento`),
     revelar: (position) => call(page, "POST", `/${id}/cafes/${position}/revelar`),
