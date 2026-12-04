@@ -3,6 +3,7 @@ import { CatalogUnavailable } from "./catalog.js";
 import { ENTRIES, MAX_PICKS } from "./cata-wheel.js";
 import { wheelWords, wheelNight } from "./cata-wheel-counts.js";
 import { STAGES, MOMENTS, ACCEPTS, nextStage, stageIndex } from "./cata-stages.js";
+import { mergedRows, momentLayers, surpriseMoments } from "./cata-moments.js";
 
 export const DEFAULT_WORDS = ["chocolate", "panela", "caramelo", "miel", "frutos rojos", "frutas tropicales", "cítricos", "flores", "nueces", "vainilla", "especias", "pan tostado", "hierbas frescas", "vino"];
 export const CONTENT_KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
@@ -268,9 +269,19 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     );
 
   const answerRows = (coffeeId) => db.prepare("SELECT * FROM cata_answers WHERE coffee_id = ?").all(coffeeId);
-  const group = (c, words, vocabulary) => groupPicture(answerRows(c.id).map(answersJson), words, vocabulary);
-  const finaleOf = (coffees, words, vocabulary) =>
-    nightFinale(coffees.filter((c) => c.state === "revelado").map((c) => coffeeView(c, { reveal: (rc) => group(rc, words, vocabulary) })), words, vocabulary);
+  // A cata by moments counts each guest once for the coffee, from their picks across the moments and their cierre.
+  function group(c, s) {
+    if (s.format !== "momentos") return groupPicture(answerRows(c.id).map(answersJson), JSON.parse(s.words), s.vocabulary);
+    const picks = db
+      .prepare("SELECT guest_id, moment, words FROM cata_moment_answers WHERE coffee_id = ?")
+      .all(c.id)
+      .map((r) => ({ guestId: r.guest_id, moment: r.moment, words: JSON.parse(r.words) }));
+    const closing = answerRows(c.id).map((r) => ({ ...answersJson(r), guestId: r.guest_id }));
+    const picture = groupPicture(mergedRows(picks, closing), [], "rueda");
+    return { ...picture, moments: momentLayers(picks), surpriseMoments: surpriseMoments(picks, picture.surprises) };
+  }
+  const finaleOf = (coffees, s) =>
+    nightFinale(coffees.filter((c) => c.state === "revelado").map((c) => coffeeView(c, { reveal: (rc) => group(rc, s) })), JSON.parse(s.words), s.vocabulary);
 
   function detail(id, seen) {
     const s = sessionRow(id);
@@ -285,7 +296,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     );
     const coffees = rows.map((c) => {
       const json = { ...coffeeJson(c), done: doneBy.get(c.id) ?? 0 };
-      if (c.state === "recuento" || c.state === "revelado") json.group = group(c, words, s.vocabulary);
+      if (c.state === "recuento" || c.state === "revelado") json.group = group(c, s);
       return json;
     });
     const current = currentPosition(coffees);
@@ -500,7 +511,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       session: { name: s.name, status: s.status, total: coffees.length, vocabulary: s.vocabulary, words, format: s.format, stage: s.stage },
       current: currentPosition(coffees),
       coffees: coffees.map((c) => ({
-        ...coffeeView(c, { finished: s.status === "terminada", answers: own.get(c.id) ?? null, reveal: (rc) => group(rc, words, s.vocabulary) }),
+        ...coffeeView(c, { finished: s.status === "terminada", answers: own.get(c.id) ?? null, reveal: (rc) => group(rc, s) }),
         moments: moments.get(c.id),
       })),
       done: db
@@ -509,7 +520,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
         .map((r) => r.stage)
         .sort((a, b) => stageIndex(a) - stageIndex(b)),
     };
-    if (s.status === "terminada") state.finale = finaleOf(coffees, words, s.vocabulary);
+    if (s.status === "terminada") state.finale = finaleOf(coffees, s);
     return state;
   }
 
@@ -527,8 +538,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     const coffees = coffeeRows(s.id);
     const position = currentPosition(coffees);
     const coffee = coffees.find((c) => c.position === position);
-    const words = JSON.parse(s.words);
-    const view = coffee && coffeeView(coffee, { finished: s.status === "terminada", reveal: (rc) => group(rc, words, s.vocabulary) });
+    const view = coffee && coffeeView(coffee, { finished: s.status === "terminada", reveal: (rc) => group(rc, s) });
     const state = {
       version: s.version,
       session: { name: s.name, status: s.status, total: coffees.length, code: s.code, format: s.format, stage: s.stage },
@@ -540,7 +550,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       count: coffee?.state === "recuento" ? { position, group: view.group } : null,
       reveal: coffee?.state === "revelado" ? { position, identity: view.identity, group: view.group } : null,
     };
-    if (s.status === "terminada") state.finale = finaleOf(coffees, words, s.vocabulary);
+    if (s.status === "terminada") state.finale = finaleOf(coffees, s);
     return state;
   }
 
@@ -591,13 +601,16 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
   function count(id, position) {
     const s = sessionRow(id);
     tx(() => {
-      const { status } = sessionRow(s.id);
+      const { status, format, stage } = sessionRow(s.id);
       const coffee = coffeeAt(s.id, position);
       if (coffee.state === "recuento") return;
       if (status === "borrador") throw notStarted();
       if (status === "terminada") throw alreadyFinished();
       if (coffee.state === "revelado") throw locked();
-      if (coffee.state !== "abierto") throw notOpen();
+      if (format === "momentos") {
+        if (stage !== "resultados" || coffee.state !== "pendiente") throw notOpen();
+        if (coffeeRows(s.id).some((c) => c.position < coffee.position && c.state !== "revelado")) throw outOfOrder();
+      } else if (coffee.state !== "abierto") throw notOpen();
       db.prepare("UPDATE cata_coffees SET state = 'recuento', counted_at = ? WHERE id = ?").run(stamp(), coffee.id);
       bump(s.id);
     });
@@ -607,12 +620,13 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
   function reveal(id, position) {
     const s = sessionRow(id);
     tx(() => {
-      const { status } = sessionRow(s.id);
+      const { status, format } = sessionRow(s.id);
       const coffee = coffeeAt(s.id, position);
       if (coffee.state === "revelado") return;
       if (status === "borrador") throw notStarted();
       if (status === "terminada") throw alreadyFinished();
-      if (coffee.state !== "abierto" && coffee.state !== "recuento") throw notOpen();
+      const ready = format === "momentos" ? ["recuento"] : ["abierto", "recuento"];
+      if (!ready.includes(coffee.state)) throw notOpen();
       const at = stamp();
       db.prepare("UPDATE cata_coffees SET state = 'revelado', counted_at = coalesce(counted_at, ?), revealed_at = ? WHERE id = ?").run(at, at, coffee.id);
       bump(s.id);

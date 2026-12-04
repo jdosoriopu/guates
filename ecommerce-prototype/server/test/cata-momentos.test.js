@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createCata } from "../src/cata.js";
+import { createCata, groupPicture } from "../src/cata.js";
+import { mergedRows, momentLayers, surpriseMoments } from "../src/cata-moments.js";
 import { evening, opened, night } from "./cata-helpers.js";
 import { makeDeps } from "./helpers.js";
 
@@ -281,4 +282,167 @@ test("no word reaches a phone or the room during the stages", async () => {
     assert.equal(r.json().reveal, null, name);
     for (const leak of [MORA, "floral", "dulce", ...NAMES]) assert.equal(r.body.includes(leak), false, `${name}: ${leak}`);
   }
+});
+
+const FRESA = "afrutado/bayas/fresa";
+const FRAMBUESA = "afrutado/bayas/frambuesa";
+const MIEL = "dulce/azucar-morena/miel";
+const ZORRILLO = "otros/quimico/zorrillo";
+const pick = (guestId, moment, ...words) => ({ guestId, moment, words });
+const closingRow = (guestId, scales = {}) => ({ guestId, words: [], sweetness: null, acidity: null, body: null, liking: null, text: "", done: false, ...scales });
+const recount = (e, position) => e.api("POST", `/catas/${e.id}/cafes/${position}/recuento`);
+const revealAt = (e, position) => e.api("POST", `/catas/${e.id}/cafes/${position}/revelar`);
+const guests = async (e, count) => {
+  const tokens = [];
+  for (let i = 0; i < count; i++) tokens.push((await e.join(`Invitado ${i + 1}`)).json().token);
+  return tokens;
+};
+// Walks every stage, letting `during(stage)` save what each stage takes.
+const runStages = async (e, during = async () => {}, last = "resultados") => {
+  for (const name of STAGES.slice(0, STAGES.indexOf(last) + 1)) {
+    assert.equal((await e.stage(name)).statusCode, 200, name);
+    await during(name);
+  }
+};
+
+test("a word picked in three moments counts once for the coffee", () => {
+  const picks = [pick(1, "fragancia", MORA), pick(1, "caliente", MORA), pick(1, "frio", MORA), pick(2, "aroma", MORA)];
+  const rows = mergedRows(picks, []);
+  assert.equal(rows.length, 2);
+  const picture = groupPicture(rows, [], "rueda");
+  assert.deepEqual(picture.words.find((w) => w.word === MORA), { word: MORA, count: 2 });
+});
+
+test("each moment counts a guest once per family and ranks its words", () => {
+  const layers = momentLayers([pick(1, "caliente", MORA, FRESA), pick(2, "caliente", MORA), pick(3, "caliente", MIEL)]);
+  assert.deepEqual(layers.map((l) => l.moment), STAGES.slice(0, 5));
+  const caliente = layers.find((l) => l.moment === "caliente");
+  assert.equal(caliente.people, 3);
+  assert.equal(caliente.families[0].id, "afrutado");
+  assert.equal(caliente.families[0].count, 2);
+  assert.deepEqual(caliente.families[0].words[0], { id: MORA, count: 2 });
+  assert.equal(caliente.families[1].id, "dulce");
+  assert.equal(caliente.families[1].count, 1);
+  assert.deepEqual(layers.find((l) => l.moment === "tibio"), { moment: "tibio", people: 0, families: [] });
+});
+
+test("a guest who only answered the cierre still counts as a person", () => {
+  const rows = mergedRows([], [closingRow(7, { liking: 4 })]);
+  assert.equal(rows.length, 1);
+  const picture = groupPicture(rows, [], "rueda");
+  assert.equal(picture.people, 1);
+  assert.equal(picture.liking, 4);
+});
+
+test("a surprise carries the first moment it appeared in", async () => {
+  const n = await night();
+  const [a, b, c] = await guests(n, 3);
+  await runStages(n, async (stage) => {
+    if (stage === "fragancia") {
+      await n.picks(a, stage, 1, [MORA]);
+      await n.picks(b, stage, 1, [MORA]);
+    }
+    if (stage === "tibio" || stage === "frio") await n.picks(c, stage, 1, [ZORRILLO]);
+  });
+  assert.equal((await recount(n, 1)).statusCode, 200);
+  const { group } = (await detailOf(n)).coffees[0];
+  assert.ok(group.surprises.includes(ZORRILLO));
+  assert.equal(group.surpriseMoments[ZORRILLO], "tibio");
+  assert.deepEqual(surpriseMoments([pick(3, "frio", ZORRILLO), pick(3, "tibio", ZORRILLO)], [ZORRILLO]), { [ZORRILLO]: "tibio" });
+});
+
+test("one mora among frambuesas is not a surprise even across moments", () => {
+  const picture = groupPicture(mergedRows([pick(1, "fragancia", MORA), pick(2, "frio", FRAMBUESA), pick(3, "frio", FRAMBUESA)], []), [], "rueda");
+  assert.equal(picture.surprises.includes(MORA), false);
+});
+
+test("results come one coffee at a time, in order, and only at resultados", async () => {
+  const n = await night();
+  await runStages(n, async () => {}, "cierre");
+  refused(await recount(n, 1), 409, "not_open");
+
+  await n.stage("resultados");
+  refused(await recount(n, 2), 409, "out_of_order");
+  assert.equal((await recount(n, 1)).statusCode, 200);
+  refused(await revealAt(n, 2), 409, "not_open");
+  assert.equal((await revealAt(n, 1)).statusCode, 200);
+  assert.equal((await recount(n, 2)).statusCode, 200);
+});
+
+test("the recount shows the picture without the identity, the reveal adds it", async () => {
+  const n = await night();
+  const [token] = await guests(n, 1);
+  await runStages(n, async (stage) => {
+    if (stage === "fragancia") await n.picks(token, stage, 1, [MORA]);
+  });
+  assert.equal((await recount(n, 1)).statusCode, 200);
+
+  const [first, second] = (await n.state(token)).json().coffees;
+  assert.equal(first.group.moments.length, 5);
+  assert.equal("identity" in first, false);
+  assert.equal("group" in second, false);
+  assert.equal("identity" in second, false);
+  const counted = (await room(n)).json();
+  assert.equal(counted.count.group.moments.length, 5);
+
+  assert.equal((await revealAt(n, 1)).statusCode, 200);
+  assert.equal((await n.state(token)).json().coffees[0].identity.name, NAMES[0]);
+  assert.equal((await room(n)).json().reveal.identity.name, NAMES[0]);
+});
+
+test("a coffee nobody noted and a room of two", async () => {
+  const n = await night();
+  await runStages(n);
+  assert.equal((await recount(n, 1)).statusCode, 200);
+  const empty = (await detailOf(n)).coffees[0].group;
+  assert.equal(empty.people, 0);
+  for (const layer of empty.moments) assert.equal(layer.people, 0, layer.moment);
+  assert.deepEqual(empty.surprises, []);
+
+  const two = await night();
+  const [a, b] = await guests(two, 2);
+  await runStages(two, async (stage) => {
+    if (stage === "fragancia") {
+      await two.picks(a, stage, 1, [MORA]);
+      await two.picks(b, stage, 1, [ZORRILLO]);
+    }
+  });
+  assert.equal((await recount(two, 1)).statusCode, 200);
+  assert.deepEqual((await detailOf(two)).coffees[0].group.surprises, []);
+});
+
+test("finishing before the results keeps every coffee without a group picture", async () => {
+  const n = await night();
+  const [token] = await guests(n, 1);
+  await runStages(n, async (stage) => {
+    if (stage === "fragancia") await n.picks(token, stage, 1, [MORA]);
+  }, "frio");
+  const done = await n.api("POST", `/catas/${n.id}/terminar`);
+  assert.equal(done.json().status, "terminada");
+
+  const s = (await n.state(token)).json();
+  for (const c of s.coffees) {
+    assert.ok(c.identity, `${c.position} identity`);
+    assert.equal("group" in c, false);
+  }
+  assert.deepEqual(s.coffees[0].moments, { fragancia: [MORA] });
+  assert.deepEqual(s.finale.favourite, []);
+});
+
+test("the night's favourite comes from the cierre", async () => {
+  const n = await night();
+  const [token] = await guests(n, 1);
+  await runStages(n, async (stage) => {
+    if (stage === "cierre") {
+      await n.answer(token, 1, { liking: 5 });
+      await n.answer(token, 2, { liking: 3 });
+    }
+  });
+  for (const position of [1, 2]) {
+    assert.equal((await recount(n, position)).statusCode, 200);
+    assert.equal((await revealAt(n, position)).statusCode, 200);
+  }
+  assert.equal((await n.api("POST", `/catas/${n.id}/terminar`)).statusCode, 200);
+  const { finale } = (await n.state(token)).json();
+  assert.equal(finale.favourite[0].position, 1);
 });
