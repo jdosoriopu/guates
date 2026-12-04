@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { CatalogUnavailable } from "./catalog.js";
 import { ENTRIES, MAX_PICKS } from "./cata-wheel.js";
+import { wheelWords } from "./cata-wheel-counts.js";
 
 export const DEFAULT_WORDS = ["chocolate", "panela", "caramelo", "miel", "frutos rojos", "frutas tropicales", "cítricos", "flores", "nueces", "vainilla", "especias", "pan tostado", "hierbas frescas", "vino"];
 export const CONTENT_KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
@@ -117,8 +118,13 @@ const answersJson = (row) =>
 
 const average = (values) => (values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10 : null);
 
-export function groupPicture(rows, words) {
+export function groupPicture(rows, words, vocabulary = "lista") {
   const answered = rows.filter((r) => r.words.length > 0 || SCALES.some((k) => r[k] != null) || r.text.trim() !== "");
+  if (vocabulary === "rueda") {
+    const picture = { people: answered.length, vocabulary, ...wheelWords(answered) };
+    for (const k of SCALES) picture[k] = average(answered.map((r) => r[k]).filter((v) => v != null));
+    return picture;
+  }
   const counts = new Map(words.map((w) => [w, 0]));
   for (const r of answered) for (const w of r.words) if (counts.has(w)) counts.set(w, counts.get(w) + 1);
   const picture = {
@@ -228,9 +234,9 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       .run(sessionId, position, c.source, c.categoryKey, c.contentKey, c.variantId, c.name, c.process, c.guatesNotes);
 
   const answerRows = (coffeeId) => db.prepare("SELECT * FROM cata_answers WHERE coffee_id = ?").all(coffeeId);
-  const group = (c, words) => groupPicture(answerRows(c.id).map(answersJson), words);
-  const finaleOf = (coffees, words) =>
-    nightFinale(coffees.filter((c) => c.state === "revelado").map((c) => coffeeView(c, { reveal: (rc) => group(rc, words) })), words);
+  const group = (c, words, vocabulary) => groupPicture(answerRows(c.id).map(answersJson), words, vocabulary);
+  const finaleOf = (coffees, words, vocabulary) =>
+    nightFinale(coffees.filter((c) => c.state === "revelado").map((c) => coffeeView(c, { reveal: (rc) => group(rc, words, vocabulary) })), words);
 
   function detail(id, seen) {
     const s = sessionRow(id);
@@ -245,7 +251,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     );
     const coffees = rows.map((c) => {
       const json = { ...coffeeJson(c), done: doneBy.get(c.id) ?? 0 };
-      if (c.state === "recuento" || c.state === "revelado") json.group = group(c, words);
+      if (c.state === "recuento" || c.state === "revelado") json.group = group(c, words, s.vocabulary);
       return json;
     });
     const current = currentPosition(coffees);
@@ -446,10 +452,10 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       session: { name: s.name, status: s.status, total: coffees.length, vocabulary: s.vocabulary, words },
       current: currentPosition(coffees),
       coffees: coffees.map((c) =>
-        coffeeView(c, { finished: s.status === "terminada", answers: own.get(c.id) ?? null, reveal: (rc) => group(rc, words) }),
+        coffeeView(c, { finished: s.status === "terminada", answers: own.get(c.id) ?? null, reveal: (rc) => group(rc, words, s.vocabulary) }),
       ),
     };
-    if (s.status === "terminada") state.finale = finaleOf(coffees, words);
+    if (s.status === "terminada") state.finale = finaleOf(coffees, words, s.vocabulary);
     return state;
   }
 
@@ -468,7 +474,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     const position = currentPosition(coffees);
     const coffee = coffees.find((c) => c.position === position);
     const words = JSON.parse(s.words);
-    const view = coffee && coffeeView(coffee, { finished: s.status === "terminada", reveal: (rc) => group(rc, words) });
+    const view = coffee && coffeeView(coffee, { finished: s.status === "terminada", reveal: (rc) => group(rc, words, s.vocabulary) });
     const state = {
       version: s.version,
       session: { name: s.name, status: s.status, total: coffees.length, code: s.code },
@@ -479,7 +485,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       count: coffee?.state === "recuento" ? { position, group: view.group } : null,
       reveal: coffee?.state === "revelado" ? { position, identity: view.identity, group: view.group } : null,
     };
-    if (s.status === "terminada") state.finale = finaleOf(coffees, words);
+    if (s.status === "terminada") state.finale = finaleOf(coffees, words, s.vocabulary);
     return state;
   }
 
