@@ -1,5 +1,5 @@
 import React from "react";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import content from "../generated/cata-content.js";
@@ -19,7 +19,7 @@ import { qrModules } from "../src/cata/qr.js";
 import { STEPS, DONE, firstStep, stepsFor } from "../src/cata/sheet-steps.js";
 import { runBeats, shownBeat, watchReducedMotion } from "../src/cata/motion.js";
 import { nightLines } from "../src/cata/night.js";
-import { entryOf, labelOf, fillOf, known, cupWedges, cupText, familyBars, saidWords } from "../src/cata/wheel-logic.js";
+import { entryOf, labelOf, fillOf, known, cupWedges, cupText, familyBars, saidWords, knownGroup, knownFinale } from "../src/cata/wheel-logic.js";
 
 const KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
 const ILLUSTRATIONS = readdirSync(new URL("../../../guates-design-system/assets/Illustrations/", import.meta.url))
@@ -1353,4 +1353,173 @@ test("each wedge of the cup is outlined in café de origen under the thicker rim
   } finally {
     await server.close();
   }
+});
+
+// A phone or room screen that has not reloaded since a deploy holds an older copy of the wheel than the server's.
+const stale = {
+  people: 4,
+  vocabulary: "rueda",
+  sweetness: 3,
+  acidity: null,
+  body: null,
+  liking: 4,
+  families: [
+    { id: "zz-nueva", count: 4, words: [{ id: "zz-nueva/algo", count: 4 }] },
+    { id: "afrutado", count: 3, words: [{ id: "afrutado/zz-nueva", count: 3 }, { id: "afrutado/bayas/mora", count: 2 }] },
+    { id: "otros", count: 1, words: [{ id: "otros/quimico/zorrillo", count: 1 }] },
+  ],
+  words: [
+    { word: "zz-nueva/algo", count: 4 },
+    { word: "afrutado/zz-nueva", count: 3 },
+    { word: "afrutado/bayas/mora", count: 2 },
+    { word: "otros/quimico/zorrillo", count: 1 },
+  ],
+  surprises: ["zz-nueva/otra", "otros/quimico/zorrillo"],
+};
+const allStale = {
+  ...stale,
+  families: [{ id: "zz-nueva", count: 4, words: [{ id: "zz-nueva/algo", count: 4 }] }],
+  words: [{ word: "zz-nueva/algo", count: 4 }],
+  surprises: ["zz-nueva/otra"],
+};
+const staleFinale = { favourite: [], word: null, family: { id: "zz-nueva", count: 4, word: "zz-nueva/algo" }, surprises: ["zz-nueva/otra"] };
+const halfStaleFinale = { favourite: [], word: null, family: { id: "afrutado", count: 3, word: "afrutado/zz-nueva" }, surprises: ["zz-nueva/otra", "otros/quimico/zorrillo"] };
+
+test("the bars skip a family the app does not know, and do not count it among the rest", () => {
+  const bars = familyBars(stale);
+  assert.deepEqual(bars.shown, [
+    { id: "afrutado", count: 3, words: [{ id: "afrutado/bayas/mora", count: 2 }] },
+    { id: "otros", count: 1, words: [{ id: "otros/quimico/zorrillo", count: 1 }] },
+  ]);
+  assert.equal(bars.more, 0);
+  const ids = ["afrutado", "floral", "dulce", "nueces-y-cacao", "especias", "tostado"];
+  const many = { families: [{ id: "zz-nueva", count: 9, words: [] }, ...ids.map((id) => ({ id, count: 1, words: [] })), { id: "zz-otra", count: 1, words: [] }], surprises: [] };
+  assert.deepEqual(familyBars(many).shown.map((f) => f.id), ids);
+  assert.equal(familyBars(many).more, 0);
+  assert.equal(familyBars(many, { limit: 5 }).more, 1);
+  assert.deepEqual(familyBars(allStale), { shown: [], more: 0 });
+});
+
+test("the room said skips a word the app does not know", () => {
+  assert.deepEqual(saidWords(stale), [{ id: "afrutado/bayas/mora", count: 2 }, { id: "otros/quimico/zorrillo", count: 1 }]);
+  assert.deepEqual(saidWords(allStale), []);
+});
+
+test("a wheel group keeps only what the app knows; a list group is left as it came", () => {
+  const g = knownGroup(stale);
+  assert.deepEqual(g.families.map((f) => [f.id, f.count, f.words.map((w) => w.id)]), [["afrutado", 3, ["afrutado/bayas/mora"]], ["otros", 1, ["otros/quimico/zorrillo"]]]);
+  assert.deepEqual(g.words.map((w) => w.word), ["afrutado/bayas/mora", "otros/quimico/zorrillo"]);
+  assert.deepEqual(g.surprises, ["otros/quimico/zorrillo"]);
+  assert.equal(g.people, 4);
+  assert.deepEqual(knownGroup(allStale).surprises, []);
+  assert.deepEqual(knownGroup(allStale).families, []);
+  const list = { people: 3, words: [{ word: "miel", count: 2 }], surprises: ["vino"] };
+  assert.equal(knownGroup(list), list);
+  assert.equal(knownGroup(undefined), undefined);
+});
+
+test("a wheel finale drops an unknown family or word; a list finale is left as it came", () => {
+  assert.deepEqual(knownFinale(staleFinale), { favourite: [], word: null, family: null, surprises: [] });
+  assert.deepEqual(knownFinale(halfStaleFinale).family, { id: "afrutado", count: 3, word: null });
+  assert.deepEqual(knownFinale(halfStaleFinale).surprises, ["otros/quimico/zorrillo"]);
+  const list = { favourite: [], word: { word: "miel", count: 3 }, surprises: ["vino"] };
+  assert.equal(knownFinale(list), list);
+  assert.equal(knownFinale(undefined), undefined);
+});
+
+test("the night's lines leave out what the app does not know, and a list night is untouched", () => {
+  assert.deepEqual(nightLines(staleFinale), []);
+  assert.deepEqual(nightLines(halfStaleFinale), ["La palabra de la noche: afrutado", "Las sorpresas: zorrillo"]);
+  assert.deepEqual(nightLines({ ...halfStaleFinale, family: { id: "zz-nueva", count: 3, word: null } }), ["Las sorpresas: zorrillo"]);
+  assert.deepEqual(nightLines({ favourite: [], word: { word: "zz-nueva", count: 2 }, surprises: ["zz-nueva/otra"] }), ["La palabra de la noche: zz-nueva", "Las sorpresas: zz-nueva/otra"]);
+});
+
+let vite;
+const ssr = async (path) => {
+  if (!vite) {
+    const { createServer } = await import("vite");
+    vite = await createServer({ configFile: false, root: new URL("..", import.meta.url).pathname, logLevel: "silent", server: { middlewareMode: true, hmr: false }, appType: "custom" });
+  }
+  return vite.ssrLoadModule(path);
+};
+after(() => vite?.close());
+const html = async (path, name, props) => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  return renderToStaticMarkup(React.createElement((await ssr(path))[name], props));
+};
+const clean = (markup) => {
+  assert.doesNotMatch(markup, /null|undefined|zz-/);
+  return markup;
+};
+const identity = { name: "Lote sorpresa", contentKey: null, process: null, guatesNotes: "Mora y panela" };
+const own = { ...EMPTY, words: ["zz-nueva/otra", "otros/quimico/zorrillo", "afrutado/bayas/mora"] };
+
+test("the group's picture on the phone draws what the app knows and skips the rest", async () => {
+  const mixed = clean(await html("/src/cata/GroupPicture.jsx", "GroupPicture", { group: stale, level: 1 }));
+  assert.equal(mixed.match(/<li>/g).length, 2, "afrutado and otros keep their bars");
+  assert.match(mixed, /Afrutado/);
+  assert.match(mixed, /mora 2/);
+  assert.match(mixed, /Solo una persona encontró/);
+  assert.match(mixed, />zorrillo</);
+  const none = clean(await html("/src/cata/GroupPicture.jsx", "GroupPicture", { group: allStale, level: 1 }));
+  assert.doesNotMatch(none, /Solo una persona encontró|cata-bars/);
+  assert.match(none, /Dulzor/);
+});
+
+test("the phone's count names only the surprises the app knows", async () => {
+  const mixed = clean(await html("/src/cata/Count.jsx", "Count", { group: stale, own }));
+  assert.match(mixed, /Solo tú encontraste zorrillo\./);
+  assert.equal(mixed.match(/Solo tú encontraste/g).length, 1);
+  const none = clean(await html("/src/cata/Count.jsx", "Count", { group: allStale, own: { ...EMPTY, words: ["zz-nueva/otra"] } }));
+  assert.doesNotMatch(none, /Solo tú encontraste/);
+});
+
+test("the reveal and the summary skip what the app does not know", async () => {
+  const card = clean(await html("/src/cata/RevealCard.jsx", "RevealCard", { position: 1, identity, group: stale, own }));
+  assert.match(card, /Afrutado/);
+  assert.match(card, /Tu taza: mora, zorrillo/);
+  const coffees = [{ position: 1, state: "revelado", identity, group: stale }];
+  const summary = clean(await html("/src/cata/Summary.jsx", "Summary", { name: "Cata", vocabulary: "rueda", coffees, ownFor: () => own, finale: halfStaleFinale }));
+  assert.match(summary, /La palabra de la noche: afrutado</);
+  assert.match(summary, /Las sorpresas: zorrillo</);
+  const bare = clean(await html("/src/cata/Summary.jsx", "Summary", { name: "Cata", vocabulary: "rueda", coffees: [{ ...coffees[0], group: allStale }], ownFor: () => ({ ...EMPTY, words: ["zz-nueva/otra"] }), finale: staleFinale }));
+  assert.doesNotMatch(bare, /cata-summary-night|La palabra|Las sorpresas/);
+});
+
+test("the room's count draws the families it knows and counts only those among the rest", async () => {
+  const mixed = clean(await html("/src/cata/RoomCount.jsx", "RoomCount", { position: 1, group: stale, play: false }));
+  assert.match(mixed, /Afrutado/);
+  assert.match(mixed, /mora 2/);
+  assert.match(mixed, /Solo una persona encontró/);
+  assert.doesNotMatch(mixed, /más/);
+  const ids = ["afrutado", "floral", "dulce", "nueces-y-cacao", "especias", "tostado"];
+  const crowded = { ...stale, families: [{ id: "zz-nueva", count: 4, words: [] }, ...ids.map((id) => ({ id, count: 1, words: [] })), { id: "zz-otra", count: 1, words: [] }], surprises: [] };
+  assert.doesNotMatch(clean(await html("/src/cata/RoomCount.jsx", "RoomCount", { position: 1, group: crowded, play: false })), /más/);
+  const none = clean(await html("/src/cata/RoomCount.jsx", "RoomCount", { position: 1, group: allStale, play: false }));
+  assert.doesNotMatch(none, /Solo una persona encontró|cata-room-bars/);
+  assert.match(none, /Dulzor/);
+});
+
+test("the room's reveal says only the words the app knows", async () => {
+  const mixed = clean(await html("/src/cata/RoomReveal.jsx", "RoomReveal", { position: 1, identity, group: stale, play: false }));
+  assert.match(mixed, /Y la sala dijo/);
+  assert.match(mixed, />mora</);
+  const none = clean(await html("/src/cata/RoomReveal.jsx", "RoomReveal", { position: 1, identity, group: allStale, play: false }));
+  assert.doesNotMatch(none, /Y la sala dijo/);
+});
+
+test("the room's finale skips a family or a surprise the app does not know", async () => {
+  // Playing, the first frame on the server is the finale's first part.
+  const word = clean(await html("/src/cata/RoomFinale.jsx", "RoomFinale", { finale: { ...halfStaleFinale, surprises: [] }, play: true }));
+  assert.match(word, /La palabra de la noche/);
+  assert.match(word, />Afrutado</);
+  assert.doesNotMatch(word, /sobre todo/);
+  const surprises = clean(await html("/src/cata/RoomFinale.jsx", "RoomFinale", { finale: { ...halfStaleFinale, family: null }, play: true }));
+  assert.match(surprises, /Las sorpresas/);
+  assert.equal(surprises.match(/<li /g).length, 1);
+  const thanks = clean(await html("/src/cata/RoomFinale.jsx", "RoomFinale", { finale: staleFinale, play: true }));
+  assert.match(thanks, /Gracias por catar con Guates/);
+  assert.doesNotMatch(thanks, /cata-room-night"/);
+  const rested = clean(await html("/src/cata/RoomFinale.jsx", "RoomFinale", { finale: halfStaleFinale, play: false }));
+  assert.match(rested, /La palabra de la noche: afrutado</);
 });

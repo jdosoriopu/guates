@@ -1,11 +1,12 @@
 import React, { forwardRef } from "react";
 import { onlyYours } from "./guest-logic.js";
-import { labelOf } from "./wheel-logic.js";
+import { knownGroup, labelOf } from "./wheel-logic.js";
 import { GroupPicture } from "./GroupPicture.jsx";
 import { Own } from "./RevealCard.jsx";
 import { beatClass, useBeats } from "./motion.js";
 
-export const Count = forwardRef(function Count({ group, own }, headingRef) {
+export const Count = forwardRef(function Count({ group: raw, own }, headingRef) {
+  const group = knownGroup(raw);
   const yours = own ? onlyYours(own, group) : [];
   const reached = useBeats(3, { play: true, gap: 300 });
   return (

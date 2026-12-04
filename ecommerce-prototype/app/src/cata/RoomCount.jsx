@@ -5,11 +5,12 @@ import { SCALES } from "./GroupPicture.jsx";
 import { decimal } from "./guest-logic.js";
 import { beatClass, useBeats } from "./motion.js";
 import { answeredBy, barsFor, beansFor } from "./room-logic.js";
-import { entryOf, familyBars, fillOf, labelOf } from "./wheel-logic.js";
+import { entryOf, familyBars, fillOf, knownGroup, labelOf } from "./wheel-logic.js";
 
 const FEEL = [...SCALES, ["liking", "Gustó"]];
 
-export function RoomCount({ position, group, play }) {
+export function RoomCount({ position, group: raw, play }) {
+  const group = knownGroup(raw);
   const wheel = group.vocabulary === "rueda";
   const { shown, more } = wheel ? familyBars(group, { limit: 6, words: 2, hideSurprises: true }) : barsFor(group);
   const surprise = group.surprises.length > 0;

@@ -1,7 +1,7 @@
 import React, { useId } from "react";
 import { decimal } from "./guest-logic.js";
 import { Flavour } from "./Flavour.jsx";
-import { entryOf, familyBars, fillOf, labelOf } from "./wheel-logic.js";
+import { entryOf, familyBars, fillOf, knownGroup, labelOf } from "./wheel-logic.js";
 import "./group-picture.css";
 
 export const SCALES = [
@@ -61,7 +61,8 @@ function FamilyBars({ group }) {
   );
 }
 
-export function GroupPicture({ group, level }) {
+export function GroupPicture({ group: raw, level }) {
+  const group = knownGroup(raw);
   if (group.people === 0) return <p className="cata-reveal-part">Nadie alcanzó a anotar este café.</p>;
   const Subheading = `h${level + 2}`;
   const wheel = group.vocabulary === "rueda";

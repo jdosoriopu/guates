@@ -6,7 +6,7 @@ import { Logo } from "./Logo.jsx";
 import { useBeats } from "./motion.js";
 import { nightLines } from "./night.js";
 import { finaleParts } from "./room-logic.js";
-import { entryOf, labelOf } from "./wheel-logic.js";
+import { entryOf, knownFinale, labelOf } from "./wheel-logic.js";
 
 // The thank-you is the frame the screen rests on, so it also carries the night's facts as small lines.
 function Thanks({ finale }) {
@@ -99,7 +99,8 @@ function Surprises({ words, wheel }) {
 }
 
 // One part at a time: the beat number is the part on screen, and a screen that did not see the end lands on the thanks.
-export function RoomFinale({ finale, play }) {
+export function RoomFinale({ finale: raw, play }) {
+  const finale = knownFinale(raw);
   const parts = finaleParts(finale);
   const reached = useBeats(parts.length, { play, gap: 4000 });
   const part = parts[Math.max(reached, 1) - 1];
