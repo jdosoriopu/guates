@@ -16,7 +16,7 @@ import { createSaveQueue } from "../src/cata/save-queue.js";
 import { barsFor, roomScreen, roomKey, peopleInside, readyCount } from "../src/cata/room-logic.js";
 import { qrModules } from "../src/cata/qr.js";
 import { STEPS, DONE, firstStep } from "../src/cata/sheet-steps.js";
-import { runBeats } from "../src/cata/motion.js";
+import { runBeats, shownBeat, watchReducedMotion } from "../src/cata/motion.js";
 
 const KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
 const ILLUSTRATIONS = readdirSync(new URL("../../../guates-design-system/assets/Illustrations/", import.meta.url))
@@ -1099,4 +1099,27 @@ test("stopping cancels the beats still to come", () => {
   const stop = runBeats({ count: 3, gap: 500, play: true, reduced: false, onBeat: () => {}, setTimer: () => 7, clearTimer: (id) => cleared.push(id) });
   stop();
   assert.deepEqual(cleared, [7]);
+});
+
+test("the hook shows the last beat at once when motion is reduced, even as the count changes", () => {
+  const ranThree = { count: 3, play: true, n: 3 };
+  assert.equal(shownBeat({ count: 5, play: true, reduced: true, beat: ranThree }), 5);
+  assert.equal(shownBeat({ count: 5, play: false, reduced: false, beat: ranThree }), 5);
+  assert.equal(shownBeat({ count: 3, play: true, reduced: true, beat: { count: 3, play: true, n: 1 } }), 3);
+  assert.equal(shownBeat({ count: 5, play: true, reduced: false, beat: ranThree }), 0);
+  assert.equal(shownBeat({ count: 3, play: true, reduced: false, beat: { count: 3, play: false, n: 3 } }), 0);
+  assert.equal(shownBeat({ count: 3, play: true, reduced: false, beat: { count: 3, play: true, n: 2 } }), 2);
+});
+
+test("turning on reduced motion mid-sequence is heard, and the listener goes away on cleanup", () => {
+  const listeners = new Set();
+  const list = { matches: false, addEventListener: (_, fn) => listeners.add(fn), removeEventListener: (_, fn) => listeners.delete(fn) };
+  const win = { matchMedia: (q) => (assert.equal(q, "(prefers-reduced-motion: reduce)"), list) };
+  const heard = [];
+  const unwatch = watchReducedMotion((r) => heard.push(r), win);
+  for (const fn of listeners) fn({ matches: true });
+  assert.deepEqual(heard, [false, true]);
+  unwatch();
+  assert.equal(listeners.size, 0);
+  assert.doesNotThrow(() => watchReducedMotion(() => assert.fail("no window"), undefined)());
 });
