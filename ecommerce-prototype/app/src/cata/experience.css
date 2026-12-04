@@ -499,6 +499,7 @@
   font-weight: 500;
 }
 .cata-room-pills--flavours li.is-echoed {
+  border-color: var(--cafe-de-origen);
   outline: 3px solid var(--room-ink);
   outline-offset: 3px;
   font-weight: 700;

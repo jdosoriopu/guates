@@ -1685,6 +1685,13 @@ test("the phone's reveal shows the families in colour and the guest's own cup", 
   for (const guest of guests) await guest.context().close();
 });
 
+// Every wheel fill on the room screen keeps the café de origen border, whatever older rule sits on the same element.
+async function bordersAreDark(locator) {
+  const borders = await locator.evaluateAll((els) => els.map((el) => ({ text: el.textContent, colors: ["Top", "Right", "Bottom", "Left"].map((side) => getComputedStyle(el)[`border${side}Color`]) })));
+  expect(borders.length).toBeGreaterThan(0);
+  for (const { text, colors } of borders) expect(colors, text).toEqual(Array(4).fill(CAFE_DE_ORIGEN));
+}
+
 // Answers a wheel coffee for each phone straight through the API, then reloads the phone so it shows what counted.
 async function answerWheel(code, position, phones, picks) {
   for (const [i, phone] of phones.entries()) {
@@ -1737,6 +1744,8 @@ test("the room counts by family and keeps the surprise for its own beat", async 
   await expect(surprise.getByRole("heading", { name: "Solo una persona encontró…" })).toBeVisible();
   await expect(surprise.getByRole("listitem")).toHaveText(["miel", "zorrillo"]);
   await expect(surprise.locator(".cata-flavour")).toHaveCount(2);
+  await bordersAreDark(surprise.locator(".cata-flavour"));
+  await bordersAreDark(families.locator(".cata-room-bar > span"));
   await expect(room.locator("body")).not.toContainText("otros/quimico");
 
   await h.revelar(1);
@@ -1746,6 +1755,11 @@ test("the room counts by family and keeps the surprise for its own beat", async 
   await expect(said.nth(1)).toHaveClass(/is-echoed/);
   await expect(said.nth(0)).not.toHaveClass(/is-echoed/);
   await expect(room.getByRole("region", { name: "Y la sala dijo" }).locator(".cata-flavour")).toHaveCount(3);
+  // The echo is a ring in the reveal's ink around the pill, never in place of its dark border.
+  await bordersAreDark(said);
+  const ring = await said.nth(1).evaluate((el) => ({ style: getComputedStyle(el).outlineStyle, width: getComputedStyle(el).outlineWidth }));
+  expect(ring).toEqual({ style: "solid", width: "3px" });
+  await expect(said.nth(0)).toHaveCSS("outline-style", "none");
 
   await room.emulateMedia({ reducedMotion: "no-preference" });
   await terminarDesdeElPanel(page, cata.id);
@@ -1754,33 +1768,38 @@ test("the room counts by family and keeps the surprise for its own beat", async 
   const night = room.locator(".cata-room--finale");
   await expect(night.locator(".cata-flavour")).toHaveText(["Afrutado", "mora"]);
   await expect(night.getByText("sobre todo", { exact: true })).toBeVisible();
+  await bordersAreDark(night.locator(".cata-flavour"));
   await expect(room.getByRole("heading", { name: "Las sorpresas" })).toBeVisible({ timeout: 10_000 });
   await expect(room.locator(".cata-room-surprise-cards > li")).toHaveText(["miel", "zorrillo"]);
   await expect(room.locator(".cata-room-surprise-cards .cata-flavour")).toHaveCount(2);
   await expect(room.locator(".cata-room-surprise-cards")).toHaveAttribute("data-size", "large");
+  await bordersAreDark(room.locator(".cata-room-surprise-cards .cata-flavour"));
   await expect(room.getByText("Gracias por catar con Guates")).toBeVisible({ timeout: 10_000 });
   await expect(room.getByText("La palabra de la noche: afrutado, sobre todo mora", { exact: true })).toBeVisible();
   for (const guest of guests) await guest.context().close();
   await room.context().close();
 });
 
-test("a wheel recount with nine families fits the room screen without scrolling", async ({ page, browser }) => {
+// The longest two names of each family. Picked by one guest each, most become surprises and leave their bar bare;
+// picked by every guest, none can be a surprise and every bar carries both words beside it.
+const LONGEST = [
+  ["afrutado/frutos-secos/pasas-de-ciruela", "afrutado/frutos-secos/pasas-de-uva"],
+  ["floral/flores/manzanilla", "floral/flores/jazmin"],
+  ["dulce/azucar-morena/jarabe-de-arce", "dulce/azucar-morena"],
+  ["nueces-y-cacao/cacao/chocolate-amargo", "nueces-y-cacao/nueces/avellana"],
+  ["especias/especias-marrones/nuez-moscada", "especias/especias-marrones/canela"],
+  ["tostado/quemado/marron-tostado", "tostado/tabaco-de-pipa"],
+  ["verde-y-vegetal/aceite-de-oliva", "verde-y-vegetal/verde/verde-oscuro"],
+  ["acido-y-fermentado/acido/aromaticos-acidos", "acido-y-fermentado/acido/acido-isovalerico"],
+  ["otros/papel-y-humedad/carne-o-caldo", "otros/quimico/medicinal"],
+];
+
+// Opens a wheel cata, has each guest answer coffee 1 with its own picks and shows the recount on a room screen.
+async function wheelRecount(page, browser, name, picks) {
   await login(page);
-  const cata = await createCata(page, { name: "Cata de nueve familias", coffees: [ELEGANTE, SORPRESA], vocabulary: "rueda" });
+  const cata = await createCata(page, { name, coffees: [ELEGANTE, SORPRESA], vocabulary: "rueda" });
   const h = host(page, cata.id);
   await h.abrir();
-  // One family per guest, each with its two longest names, so every bar carries words beside it.
-  const picks = [
-    ["afrutado/frutos-secos/pasas-de-ciruela", "afrutado/frutos-secos/pasas-de-uva"],
-    ["floral/flores/manzanilla", "floral/flores/jazmin"],
-    ["dulce/azucar-morena/jarabe-de-arce", "dulce/azucar-morena"],
-    ["nueces-y-cacao/cacao/chocolate-amargo", "nueces-y-cacao/nueces/avellana"],
-    ["especias/especias-marrones/nuez-moscada", "especias/especias-marrones/canela"],
-    ["tostado/quemado/marron-tostado", "tostado/tabaco-de-pipa"],
-    ["verde-y-vegetal/aceite-de-oliva", "verde-y-vegetal/verde/verde-oscuro"],
-    ["acido-y-fermentado/acido/aromaticos-acidos", "acido-y-fermentado/acido/acido-isovalerico"],
-    ["otros/papel-y-humedad/carne-o-caldo", "otros/quimico/medicinal"],
-  ];
   const guests = [];
   for (let i = 0; i < picks.length; i++) guests.push(await joinAs(browser, cata.code, `Invitado ${i + 1}`));
   const room = await newScreen(browser);
@@ -1788,13 +1807,14 @@ test("a wheel recount with nine families fits the room screen without scrolling"
   await h.abrirCafe(1);
   for (const guest of guests) await expect(heading(guest)).toHaveText("Café 1 de 2");
   await answerWheel(cata.code, 1, guests, picks);
-  await expect(room.getByText("9 de 9 listos")).toBeVisible();
-
+  await expect(room.getByText(`${picks.length} de ${picks.length} listos`)).toBeVisible();
   await h.recuento(1);
   await expect(heading(room)).toHaveText("Lo que encontró la sala");
-  const families = room.getByRole("list", { name: "Familias de la sala", exact: true });
+  return { room, guests, families: room.getByRole("list", { name: "Familias de la sala", exact: true }) };
+}
+
+async function recountFits(room, families) {
   await expect(families.getByRole("listitem")).toHaveCount(6);
-  await expect(families.locator(".cata-room-bar-top")).not.toHaveCount(0);
   await expect(room.getByText("y 3 familias más", { exact: true })).toBeVisible();
   await room.evaluate(() => document.fonts.ready);
   const fit = await room.evaluate(() => ({ scroll: document.documentElement.scrollHeight, height: window.innerHeight }));
@@ -1804,6 +1824,26 @@ test("a wheel recount with nine families fits the room screen without scrolling"
   for (const words of await families.locator(".cata-room-bar-top").all()) {
     expect(await words.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(18);
   }
+}
+
+test("a wheel recount with nine families fits the room screen without scrolling", async ({ page, browser }) => {
+  // Nine guests, one family each: the first families' words are surprises, so only the later bars carry words.
+  const { room, guests, families } = await wheelRecount(page, browser, "Cata de nueve familias", LONGEST);
+  await expect(families.locator(".cata-room-bar-top")).not.toHaveCount(0);
+  await recountFits(room, families);
+  for (const guest of guests) await guest.context().close();
+  await room.context().close();
+});
+
+test("a wheel recount with two long words beside every family still fits the room screen", async ({ page, browser }) => {
+  // Three guests pick all eighteen words, so nothing is a surprise and every bar shown carries its two longest words.
+  const all = LONGEST.flat();
+  const { room, guests, families } = await wheelRecount(page, browser, "Cata de nueve familias llenas", [all, all, all]);
+  await expect(room.locator(".cata-room-surprise")).toHaveCount(0);
+  const words = families.locator(".cata-room-bar-top");
+  await expect(words).toHaveCount(6);
+  for (const line of await words.allTextContents()) expect(line).toMatch(/^[^,]+ 3, [^,]+ 3$/);
+  await recountFits(room, families);
   for (const guest of guests) await guest.context().close();
   await room.context().close();
 });
