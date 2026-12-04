@@ -1073,16 +1073,36 @@ test("the dashboard's revealed coffees stay still while the guest's live reveal 
   await h.recuento(1);
   await page.goto(`/equipo/catas/${id}`);
   await expect(page.getByRole("button", { name: "Revelar quién era" })).toBeVisible();
-  const moving = (p) => p.evaluate(() => [...document.querySelectorAll(".cata-reveal")].flatMap((el) => el.getAnimations({ subtree: true })).length);
+  // Records motion on the reveal cards from inside the page, from before the reveal: CSS animations and transitions
+  // that start, and the animations a card carries each time the page changes (seen at once, even one that waits on a
+  // delay). The dashboard's card is already there at the count and changes in place, so class and text changes count.
+  // Reading the record later cannot miss a short entrance that has already finished.
+  const watchMotion = () => {
+    const seen = (window.__motion = { started: 0, carried: 0 });
+    const inCard = (el) => el instanceof Element && el.closest(".cata-reveal");
+    for (const type of ["animationstart", "transitionrun"]) document.addEventListener(type, (e) => inCard(e.target) && seen.started++, true);
+    new MutationObserver(() => {
+      const now = [...document.querySelectorAll(".cata-reveal")].flatMap((el) => el.getAnimations({ subtree: true })).length;
+      seen.carried = Math.max(seen.carried, now);
+    }).observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+  };
+  const motion = (p) => p.evaluate(() => window.__motion.started + window.__motion.carried);
+  const afterTwoFrames = (p) => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.addInitScript(watchMotion);
+  await page.evaluate(watchMotion);
+  await guest.evaluate(watchMotion);
 
+  // The dashboard's card is there since the count: wait until it shows the reveal, not merely until it exists.
   await h.revelar(1);
-  await expect(page.locator(".cata-reveal")).toHaveCount(1);
-  expect(await moving(page), "a card that just arrived on the dashboard").toBe(0);
+  await expect(page.locator(".cata-reveal-kicker")).toHaveText("Café 1 era…");
+  await afterTwoFrames(page);
+  expect(await motion(page), "a card that just arrived on the dashboard").toBe(0);
   await expect(heading(guest)).toHaveText("Café 1 era…");
-  expect(await moving(guest), "the live reveal on the phone").toBeGreaterThan(0);
+  await expect.poll(() => motion(guest), { message: "the live reveal on the phone" }).toBeGreaterThan(0);
   await page.reload();
   await expect(page.locator(".cata-reveal")).toHaveCount(1);
-  expect(await moving(page), "the dashboard opened with a revealed coffee").toBe(0);
+  await afterTwoFrames(page);
+  expect(await motion(page), "the dashboard opened with a revealed coffee").toBe(0);
   await guest.context().close();
 });
 
