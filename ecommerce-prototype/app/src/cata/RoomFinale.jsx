@@ -1,10 +1,12 @@
 import React from "react";
 import { revealText } from "./coffees.js";
+import { Flavour } from "./Flavour.jsx";
 import { Illustration } from "./Illustration.jsx";
 import { Logo } from "./Logo.jsx";
 import { useBeats } from "./motion.js";
 import { nightLines } from "./night.js";
 import { finaleParts } from "./room-logic.js";
+import { entryOf, labelOf } from "./wheel-logic.js";
 
 // The thank-you is the frame the screen rests on, so it also carries the night's facts as small lines.
 function Thanks({ finale }) {
@@ -62,20 +64,35 @@ function Word({ word }) {
   );
 }
 
+function FamilyWord({ family }) {
+  return (
+    <div className="cata-room cata-room--finale">
+      <h1 className="cata-room-title">La palabra de la noche</h1>
+      <p className="cata-room-night-family">
+        <Flavour id={family.id}>{entryOf(family.id).name}</Flavour>
+        {family.word && (
+          <>
+            {" "}
+            <span className="cata-room-night-also">sobre todo</span> <Flavour id={family.word} />
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
 // Sized by how much there is to read, not by how many words: 24 words of 24 letters still fit one screen.
 const surpriseSize = (words) => {
   const letters = words.reduce((n, w) => n + w.length, 0);
   return letters <= 48 ? "large" : letters <= 150 ? "medium" : "small";
 };
 
-function Surprises({ words }) {
+function Surprises({ words, wheel }) {
   return (
     <div className="cata-room cata-room--finale">
       <h1 className="cata-room-title">Las sorpresas</h1>
-      <ul className="cata-room-surprise-cards" data-size={surpriseSize(words)}>
-        {words.map((word) => (
-          <li key={word}>{word}</li>
-        ))}
+      <ul className="cata-room-surprise-cards" data-size={surpriseSize(wheel ? words.map(labelOf) : words)}>
+        {words.map((word) => (wheel ? <Flavour key={word} id={word} as="li" /> : <li key={word}>{word}</li>))}
       </ul>
     </div>
   );
@@ -88,8 +105,8 @@ export function RoomFinale({ finale, play }) {
   const part = parts[Math.max(reached, 1) - 1];
   const view = {
     favourite: () => <Favourite coffees={finale.favourite} />,
-    word: () => <Word word={finale.word} />,
-    surprises: () => <Surprises words={finale.surprises} />,
+    word: () => (finale.family ? <FamilyWord family={finale.family} /> : <Word word={finale.word} />),
+    surprises: () => <Surprises words={finale.surprises} wheel={"family" in finale} />,
     thanks: () => <Thanks finale={finale} />,
   }[part];
   return (

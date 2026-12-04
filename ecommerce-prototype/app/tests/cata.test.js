@@ -1196,6 +1196,12 @@ test("the finale skips what the night did not have", () => {
   assert.deepEqual(finaleParts(undefined), ["thanks"]);
 });
 
+test("the finale keeps its word beat for a wheel night", () => {
+  assert.deepEqual(finaleParts({ favourite: [], word: null, family: { id: "afrutado", count: 2, word: null }, surprises: [] }), ["word", "thanks"]);
+  assert.deepEqual(finaleParts({ favourite: [], word: null, family: { id: "afrutado", count: 2, word: "afrutado/bayas/mora" }, surprises: ["otros/quimico/zorrillo"] }), ["word", "surprises", "thanks"]);
+  assert.deepEqual(finaleParts({ favourite: [], word: null, family: null, surprises: [] }), ["thanks"]);
+});
+
 test("the night's lines name two variants of one brand apart, and leave out what the night lacked", () => {
   const coffee = (name, contentKey) => ({ position: 1, liking: 4, identity: { name, contentKey, process: null, guatesNotes: null } });
   const finale = { favourite: [coffee("Geisha Feria", "el_elegante"), coffee("Geisha Lavado", "el_elegante"), coffee("Lote sorpresa", null)], word: { word: "miel", count: 3 }, surprises: ["vino", "flores"] };

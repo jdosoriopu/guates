@@ -1,14 +1,17 @@
 import React from "react";
 import { Beans } from "./Beans.jsx";
+import { Flavour } from "./Flavour.jsx";
 import { SCALES } from "./GroupPicture.jsx";
 import { decimal } from "./guest-logic.js";
 import { beatClass, useBeats } from "./motion.js";
 import { answeredBy, barsFor, beansFor } from "./room-logic.js";
+import { entryOf, familyBars, fillOf, labelOf } from "./wheel-logic.js";
 
 const FEEL = [...SCALES, ["liking", "Gustó"]];
 
 export function RoomCount({ position, group, play }) {
-  const { shown, more } = barsFor(group);
+  const wheel = group.vocabulary === "rueda";
+  const { shown, more } = wheel ? familyBars(group, { limit: 6, words: 2, hideSurprises: true }) : barsFor(group);
   const surprise = group.surprises.length > 0;
   const feel = FEEL.filter(([k]) => group[k] != null);
   const nobody = group.people === 0;
@@ -27,7 +30,7 @@ export function RoomCount({ position, group, play }) {
         <h1 className="cata-room-title">Lo que encontró la sala</h1>
         {nobody && <p className="cata-room-lead">Nadie alcanzó a anotar este café.</p>}
         {!nobody && count === 0 && <p className="cata-room-lead">{answeredBy(group.people)}</p>}
-        {shown.length > 0 && (
+        {shown.length > 0 && !wheel && (
           <ul className="cata-room-bars" aria-label="Palabras de la sala">
             {shown.map(({ word, count: n }, i) => (
               <li key={word} className={`${barBeat(i)}${i === 0 ? " is-top" : ""}`}>
@@ -40,17 +43,40 @@ export function RoomCount({ position, group, play }) {
             ))}
           </ul>
         )}
-        {more > 0 && <p className={`cata-room-more ${beat(shown.length)}`}>y {more} {more === 1 ? "palabra más" : "palabras más"}</p>}
+        {shown.length > 0 && wheel && (
+          <ul className="cata-room-bars cata-room-bars--families" aria-label="Familias de la sala">
+            {shown.map(({ id, count: n, words }, i) => (
+              <li key={id} className={barBeat(i)}>
+                <span className="cata-room-bar-word">
+                  <span className="cata-room-bar-family">{entryOf(id).name}</span>
+                  {words.length > 0 && (
+                    <>
+                      {" "}
+                      <span className="cata-room-bar-top">{words.map((w) => `${labelOf(w.id)} ${w.count}`).join(", ")}</span>
+                    </>
+                  )}
+                </span>
+                <span className="cata-room-bar" aria-hidden="true">
+                  <span style={{ width: `${(n / group.people) * 100}%`, background: fillOf(id).background }} />
+                </span>
+                <span className="cata-room-bar-count">{n}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {more > 0 && (
+          <p className={`cata-room-more ${beat(shown.length)}`}>
+            y {more} {wheel ? (more === 1 ? "familia más" : "familias más") : more === 1 ? "palabra más" : "palabras más"}
+          </p>
+        )}
       </div>
       {!nobody && (
         <div className="cata-room-side">
           {surprise && (
             <div className={`cata-room-surprise ${beat(shown.length + 1)}`}>
               <h2 className="cata-room-surprise-lead">Solo una persona encontró…</h2>
-              <ul className="cata-room-surprise-words">
-                {group.surprises.map((word) => (
-                  <li key={word}>{word}</li>
-                ))}
+              <ul className={`cata-room-surprise-words${wheel ? " cata-room-surprise-words--flavours" : ""}`}>
+                {group.surprises.map((word) => (wheel ? <Flavour key={word} id={word} as="li" /> : <li key={word}>{word}</li>))}
               </ul>
             </div>
           )}

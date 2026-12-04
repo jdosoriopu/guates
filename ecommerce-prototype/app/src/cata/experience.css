@@ -329,6 +329,20 @@
 .cata-room-more {
   font-weight: 500;
 }
+/* A wheel cata counts by family: the fill wears the family's colour inside a dark border, and the family's top words
+   sit beside its name, smaller but still read from across the room. */
+.cata-room-bar-family {
+  font: 600 1em/1.15 var(--font-slab);
+}
+.cata-room-bar-top {
+  font-size: max(18px, 0.8em);
+  font-weight: 400;
+}
+.cata-room-bars--families .cata-room-bar span {
+  box-sizing: border-box;
+  min-width: 4px;
+  border: 2px solid var(--cafe-de-origen);
+}
 .cata-room-surprise {
   margin: 0 0 clamp(16px, 4vh, 48px);
   padding: clamp(16px, 2vw, 40px);
@@ -353,6 +367,16 @@
   padding: 0;
   font: 400 clamp(28px, 3.4vw, 64px) / 1.1 var(--font-brush);
   overflow-wrap: anywhere;
+}
+.cata-room-surprise-words--flavours {
+  gap: 0.4em;
+  margin-top: 0.5em;
+  font: 500 clamp(20px, 2vw, 38px) / 1.2 var(--font-sans);
+}
+.cata-room-surprise-words--flavours .cata-flavour {
+  padding: 0.15em 0.7em;
+  border-width: 2px;
+  font: inherit;
 }
 .cata-room-feel {
   display: grid;
@@ -468,6 +492,17 @@
   color: var(--room-tone);
   font-weight: 700;
 }
+/* A flavour pill keeps its own fill, so the echo is marked by a ring in the reveal's ink instead. */
+.cata-room-pills--flavours li {
+  border-color: var(--cafe-de-origen);
+  font: inherit;
+  font-weight: 500;
+}
+.cata-room-pills--flavours li.is-echoed {
+  outline: 3px solid var(--room-ink);
+  outline-offset: 3px;
+  font-weight: 700;
+}
 
 /* The guest's summary opens with the night's shared facts, as plain lines. */
 .cata-summary-night {
@@ -563,6 +598,27 @@
   font: 400 clamp(72px, 10vw, 200px) / 1.1 var(--font-brush);
   color: var(--naranja-tostion);
   overflow-wrap: anywhere;
+}
+.cata-room-night-family {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.3em 0.4em;
+  max-width: 100%;
+  font: 600 clamp(40px, 5vw, 96px) / 1.1 var(--font-slab);
+}
+.cata-room-night-family .cata-flavour {
+  padding: 0.15em 0.6em;
+  border-width: 3px;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.cata-room-night-also {
+  font: 400 0.7em/1 var(--font-brush);
+}
+.cata-room-surprise-cards .cata-flavour {
+  border-width: 3px;
 }
 .cata-room-surprise-cards {
   list-style: none;

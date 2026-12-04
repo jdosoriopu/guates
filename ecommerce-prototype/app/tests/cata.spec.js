@@ -1684,3 +1684,126 @@ test("the phone's reveal shows the families in colour and the guest's own cup", 
   await expect(beto.getByText("Las sorpresas: miel, zorrillo", { exact: true })).toBeVisible();
   for (const guest of guests) await guest.context().close();
 });
+
+// Answers a wheel coffee for each phone straight through the API, then reloads the phone so it shows what counted.
+async function answerWheel(code, position, phones, picks) {
+  for (const [i, phone] of phones.entries()) {
+    const { token } = await phone.evaluate((k) => JSON.parse(localStorage.getItem(k)), `guates.cata.${code}`);
+    const saved = await phone.request.put(`/api/cata/${code}/answers/${position}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { words: picks[i], sweetness: 3, acidity: null, body: null, liking: 4, text: "", done: true },
+    });
+    expect(saved.ok(), await saved.text()).toBe(true);
+  }
+}
+
+test("the room counts by family and keeps the surprise for its own beat", async ({ page, browser }) => {
+  await login(page);
+  const cata = await createCata(page, { name: "Cata de la rueda en la sala", coffees: [ELEGANTE, SORPRESA], vocabulary: "rueda" });
+  const h = host(page, cata.id);
+  await h.abrir();
+  const guests = [await joinAs(browser, cata.code, "Ana"), await joinAs(browser, cata.code, "Beto"), await joinAs(browser, cata.code, "Carla")];
+  const room = await newScreen(browser);
+  await room.goto(`/cata/${cata.code}/pantalla#k=${encodeURIComponent(cata.roomKey)}`);
+  await h.abrirCafe(1);
+  for (const guest of guests) await expect(heading(guest)).toHaveText("Café 1 de 2");
+  await answerWheel(cata.code, 1, guests, [["afrutado/bayas/mora"], ["afrutado", "afrutado/bayas/mora", "dulce/azucar-morena/miel"], ["otros/quimico/zorrillo"]]);
+  await expect(room.getByText("3 de 3 listos")).toBeVisible();
+
+  await h.recuento(1);
+  await expect(heading(room)).toHaveText("Lo que encontró la sala");
+  const families = room.getByRole("list", { name: "Familias de la sala", exact: true });
+  await expect(room.getByRole("list", { name: "Palabras de la sala" })).toHaveCount(0);
+  await expect(families.locator(".cata-room-bar-family")).toHaveText(["Afrutado", "Dulce", "Otros"]);
+  const bar = (family) => families.getByRole("listitem").filter({ has: room.getByText(family, { exact: true }) });
+  await expect(bar("Afrutado").locator(".cata-room-bar-count")).toHaveText("2");
+  await expect(bar("Afrutado").locator(".cata-room-bar-top")).toHaveText("mora 2");
+  await expect(bar("Dulce").locator(".cata-room-bar-count")).toHaveText("1");
+  await expect(bar("Otros").locator(".cata-room-bar-count")).toHaveText("1");
+  // The surprises wait for their own beat: their words never sit beside a bar.
+  await expect(bar("Dulce").locator(".cata-room-bar-top")).toHaveCount(0);
+  await expect(bar("Otros").locator(".cata-room-bar-top")).toHaveCount(0);
+  await expect(families).not.toContainText("miel");
+  await expect(families).not.toContainText("zorrillo");
+  const fill = await bar("Afrutado").locator(".cata-room-bar > span").evaluate((el) => ({
+    background: getComputedStyle(el).backgroundColor,
+    share: el.getBoundingClientRect().width / el.parentElement.getBoundingClientRect().width,
+  }));
+  const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+  expect(fill.background).toBe(rgb(WHEEL.find((f) => f.id === "afrutado").color));
+  expect(fill.share).toBeCloseTo(2 / 3, 1);
+  await expect(room.locator(".cata-room-more")).toHaveCount(0);
+  const surprise = room.locator(".cata-room-surprise");
+  await expect(surprise.getByRole("heading", { name: "Solo una persona encontró…" })).toBeVisible();
+  await expect(surprise.getByRole("listitem")).toHaveText(["miel", "zorrillo"]);
+  await expect(surprise.locator(".cata-flavour")).toHaveCount(2);
+  await expect(room.locator("body")).not.toContainText("otros/quimico");
+
+  await h.revelar(1);
+  await expect(heading(room)).toHaveText("Café 1 era…");
+  const said = room.getByRole("region", { name: "Y la sala dijo" }).getByRole("listitem");
+  await expect(said).toHaveText(["mora", "miel (también en las notas de Guates)", "zorrillo"]);
+  await expect(said.nth(1)).toHaveClass(/is-echoed/);
+  await expect(said.nth(0)).not.toHaveClass(/is-echoed/);
+  await expect(room.getByRole("region", { name: "Y la sala dijo" }).locator(".cata-flavour")).toHaveCount(3);
+
+  await room.emulateMedia({ reducedMotion: "no-preference" });
+  await terminarDesdeElPanel(page, cata.id);
+  const word = room.getByRole("heading", { name: "La palabra de la noche" });
+  await expect(word).toBeVisible({ timeout: 10_000 });
+  const night = room.locator(".cata-room--finale");
+  await expect(night.locator(".cata-flavour")).toHaveText(["Afrutado", "mora"]);
+  await expect(night.getByText("sobre todo", { exact: true })).toBeVisible();
+  await expect(room.getByRole("heading", { name: "Las sorpresas" })).toBeVisible({ timeout: 10_000 });
+  await expect(room.locator(".cata-room-surprise-cards > li")).toHaveText(["miel", "zorrillo"]);
+  await expect(room.locator(".cata-room-surprise-cards .cata-flavour")).toHaveCount(2);
+  await expect(room.locator(".cata-room-surprise-cards")).toHaveAttribute("data-size", "large");
+  await expect(room.getByText("Gracias por catar con Guates")).toBeVisible({ timeout: 10_000 });
+  await expect(room.getByText("La palabra de la noche: afrutado, sobre todo mora", { exact: true })).toBeVisible();
+  for (const guest of guests) await guest.context().close();
+  await room.context().close();
+});
+
+test("a wheel recount with nine families fits the room screen without scrolling", async ({ page, browser }) => {
+  await login(page);
+  const cata = await createCata(page, { name: "Cata de nueve familias", coffees: [ELEGANTE, SORPRESA], vocabulary: "rueda" });
+  const h = host(page, cata.id);
+  await h.abrir();
+  // One family per guest, each with its two longest names, so every bar carries words beside it.
+  const picks = [
+    ["afrutado/frutos-secos/pasas-de-ciruela", "afrutado/frutos-secos/pasas-de-uva"],
+    ["floral/flores/manzanilla", "floral/flores/jazmin"],
+    ["dulce/azucar-morena/jarabe-de-arce", "dulce/azucar-morena"],
+    ["nueces-y-cacao/cacao/chocolate-amargo", "nueces-y-cacao/nueces/avellana"],
+    ["especias/especias-marrones/nuez-moscada", "especias/especias-marrones/canela"],
+    ["tostado/quemado/marron-tostado", "tostado/tabaco-de-pipa"],
+    ["verde-y-vegetal/aceite-de-oliva", "verde-y-vegetal/verde/verde-oscuro"],
+    ["acido-y-fermentado/acido/aromaticos-acidos", "acido-y-fermentado/acido/acido-isovalerico"],
+    ["otros/papel-y-humedad/carne-o-caldo", "otros/quimico/medicinal"],
+  ];
+  const guests = [];
+  for (let i = 0; i < picks.length; i++) guests.push(await joinAs(browser, cata.code, `Invitado ${i + 1}`));
+  const room = await newScreen(browser);
+  await room.goto(`/cata/${cata.code}/pantalla#k=${encodeURIComponent(cata.roomKey)}`);
+  await h.abrirCafe(1);
+  for (const guest of guests) await expect(heading(guest)).toHaveText("Café 1 de 2");
+  await answerWheel(cata.code, 1, guests, picks);
+  await expect(room.getByText("9 de 9 listos")).toBeVisible();
+
+  await h.recuento(1);
+  await expect(heading(room)).toHaveText("Lo que encontró la sala");
+  const families = room.getByRole("list", { name: "Familias de la sala", exact: true });
+  await expect(families.getByRole("listitem")).toHaveCount(6);
+  await expect(families.locator(".cata-room-bar-top")).not.toHaveCount(0);
+  await expect(room.getByText("y 3 familias más", { exact: true })).toBeVisible();
+  await room.evaluate(() => document.fonts.ready);
+  const fit = await room.evaluate(() => ({ scroll: document.documentElement.scrollHeight, height: window.innerHeight }));
+  expect(fit.scroll).toBeLessThanOrEqual(fit.height);
+  await fitsTheScreen(room, ".cata-room--count");
+  // Read from across the room: the words beside a family stay at 18 px or more.
+  for (const words of await families.locator(".cata-room-bar-top").all()) {
+    expect(await words.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(18);
+  }
+  for (const guest of guests) await guest.context().close();
+  await room.context().close();
+});

@@ -2,7 +2,9 @@ import React, { useId } from "react";
 import { Illustration } from "./Illustration.jsx";
 import { beatClass, useBeats } from "./motion.js";
 import { revealText } from "./coffees.js";
+import { Flavour } from "./Flavour.jsx";
 import { barsFor, echoedInNotes } from "./room-logic.js";
+import { labelOf, saidWords } from "./wheel-logic.js";
 import "./shared.css";
 
 export function RoomReveal({ position, identity, group, play }) {
@@ -13,7 +15,8 @@ export function RoomReveal({ position, identity, group, play }) {
   const reached = useBeats(4, { play, gap: 900 });
   const beat = (n) => (play ? beatClass(n, reached) : "");
   const { look, name, detail } = revealText(identity);
-  const said = group ? barsFor(group, 4).shown : [];
+  const wheel = group?.vocabulary === "rueda";
+  const said = !group ? [] : wheel ? saidWords(group, 4).map(({ id }) => ({ id, word: labelOf(id) })) : barsFor(group, 4).shown;
   const notes = identity.guatesNotes;
 
   return (
@@ -49,13 +52,22 @@ export function RoomReveal({ position, identity, group, play }) {
               <h2 id={saidId} className="cata-room-echo-title">
                 Y la sala dijo
               </h2>
-              <ul className="cata-room-pills">
-                {said.map(({ word }) => {
+              <ul className={`cata-room-pills${wheel ? " cata-room-pills--flavours" : ""}`}>
+                {said.map(({ id, word }) => {
                   const echoed = echoedInNotes(word, notes);
-                  return (
-                    <li key={word} className={echoed ? "is-echoed" : undefined}>
+                  const text = (
+                    <>
                       {word}
                       {echoed && <span className="cata-sr"> (también en las notas de Guates)</span>}
+                    </>
+                  );
+                  return id ? (
+                    <Flavour key={id} id={id} as="li" className={echoed ? "is-echoed" : undefined}>
+                      {text}
+                    </Flavour>
+                  ) : (
+                    <li key={word} className={echoed ? "is-echoed" : undefined}>
+                      {text}
                     </li>
                   );
                 })}
