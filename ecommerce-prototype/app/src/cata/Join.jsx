@@ -2,7 +2,6 @@ import React, { forwardRef, useState } from "react";
 import { Illustration } from "./Illustration.jsx";
 import { Logo } from "./Logo.jsx";
 
-// The brand block that opens the join and waiting screens.
 export function Welcome({ hand }) {
   return (
     <div className="cata-welcome">

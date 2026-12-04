@@ -49,7 +49,7 @@ export function Own({ own, group, level }) {
   );
 }
 
-export const RevealCard = forwardRef(function RevealCard({ position, identity, group, own, size = "phone", level = 2, children }, headingRef) {
+export const RevealCard = forwardRef(function RevealCard({ position, identity, group, own, size = "phone", level = 2, staged = false, children }, headingRef) {
   const headingId = useId();
   const look = coffeeLook(identity.contentKey);
   const branded = look.name != null;
@@ -59,7 +59,7 @@ export const RevealCard = forwardRef(function RevealCard({ position, identity, g
   const Heading = `h${level}`;
 
   return (
-    <article className={`cata-reveal cata-reveal--${size}`} aria-labelledby={headingId}>
+    <article className={`cata-reveal cata-reveal--${size}${staged ? " cata-reveal--staged" : ""}`} aria-labelledby={headingId}>
       <div className="cata-reveal-band" style={{ background: `var(--${look.tone})`, color: `var(--${look.ink})` }}>
         <Heading id={headingId} ref={headingRef} tabIndex={-1} className="cata-reveal-kicker">
           Café {position} era…

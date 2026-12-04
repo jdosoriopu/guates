@@ -954,16 +954,16 @@ test("turning on reduced motion mid-sequence shows the last beat at once", async
   await watchFor(beto, CLOSING);
   await h.recuento(1);
 
-  // The count's closing line is its third beat: 600 ms in, then a 400 ms rise.
+  // The count's closing line is its third beat, 600 ms in by the page's own clock. Motion goes off well before it,
+  // and the line must settle before that beat could have come on its own, so a hook that ignores the change fails.
   const playing = await watched(ana);
   expect(playing.settledAtFirst, "the closing line waits its turn").toBe(false);
   expect(playing.shownAt, "still playing when motion is turned off").toBeUndefined();
-  expect(playing.now - playing.seenAt, "caught early enough to interrupt").toBeLessThan(500);
+  expect(playing.now - playing.seenAt, "caught early enough to interrupt").toBeLessThan(250);
   await ana.emulateMedia({ reducedMotion: "reduce" });
   await expect.poll(() => ana.evaluate(() => window.__watch.shownAt)).toBeDefined();
   const after = await ana.evaluate(() => ({ seenAt: window.__watch.seenAt, shownAt: window.__watch.shownAt }));
-  expect(after.shownAt - playing.now, "shown at once").toBeLessThan(250);
-  expect(after.shownAt - playing.seenAt, "sooner than the sequence would have").toBeLessThan(900);
+  expect(after.shownAt - after.seenAt, "settled before the third beat could have come by itself").toBeLessThan(500);
   await ana.waitForTimeout(1200);
   expect(await settled(ana.getByText(CLOSING))).toBe(true);
 
@@ -971,4 +971,27 @@ test("turning on reduced motion mid-sequence shows the last beat at once", async
   const still = await watched(beto);
   expect(still.settledAtFirst).toBe(true);
   for (const p of [ana, beto]) await p.context().close();
+});
+
+test("the dashboard's revealed coffees stay still while the guest's live reveal moves", async ({ page, browser }) => {
+  const { id, code, h } = await openCata(page, "Cata sin vaivén");
+  const guest = await joinAs(browser, code, "Ana");
+  await guest.emulateMedia({ reducedMotion: "no-preference" });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await h.abrirCafe(1);
+  await fillSheet(guest, { words: ["miel"] });
+  await h.recuento(1);
+  await page.goto(`/equipo/catas/${id}`);
+  await expect(page.getByRole("button", { name: "Revelar quién era" })).toBeVisible();
+  const moving = (p) => p.evaluate(() => [...document.querySelectorAll(".cata-reveal")].flatMap((el) => el.getAnimations({ subtree: true })).length);
+
+  await h.revelar(1);
+  await expect(page.locator(".cata-reveal")).toHaveCount(1);
+  expect(await moving(page), "a card that just arrived on the dashboard").toBe(0);
+  await expect(heading(guest)).toHaveText("Café 1 era…");
+  expect(await moving(guest), "the live reveal on the phone").toBeGreaterThan(0);
+  await page.reload();
+  await expect(page.locator(".cata-reveal")).toHaveCount(1);
+  expect(await moving(page), "the dashboard opened with a revealed coffee").toBe(0);
+  await guest.context().close();
 });

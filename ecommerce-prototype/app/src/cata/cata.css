@@ -208,11 +208,14 @@ h2:focus-visible {
   margin: 0 0 var(--space-4);
 }
 
+/* No animation runs at all, so not even its first keyframe is painted; the rest is a backstop for transitions and anything that slips through. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
+    animation-name: none !important;
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;

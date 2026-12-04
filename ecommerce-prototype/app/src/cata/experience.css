@@ -266,13 +266,3 @@
     transform: translateY(16px);
   }
 }
-
-/* Every state shows its last frame at once: no first frame of an animation is ever painted. */
-@media (prefers-reduced-motion: reduce) {
-  .cata-step-slide--forward,
-  .cata-step-slide--back,
-  .cata-chip[aria-pressed="true"],
-  .cata-beat.is-in {
-    animation: none;
-  }
-}

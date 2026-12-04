@@ -185,7 +185,7 @@ function GuestSession({ code, token, drafts, persistent, guestName, notice, focu
         return <Count ref={headingRef} position={current.position} group={current.group} own={ownFor(current)} />;
       case "reveal":
         return (
-          <RevealCard ref={headingRef} level={1} position={current.position} identity={current.identity} group={current.group} own={ownFor(current)}>
+          <RevealCard ref={headingRef} level={1} staged position={current.position} identity={current.identity} group={current.group} own={ownFor(current)}>
             <p className="cata-reveal-part">En un momento seguimos con el siguiente café.</p>
           </RevealCard>
         );

@@ -232,16 +232,16 @@
   overflow: hidden;
 }
 
-/* On the phone the band's colour wipes down from the top, then the drawing grows in, then the name and personality rise. */
-.cata-reveal--phone .cata-reveal-band {
-  animation: cata-wipe var(--cata-stage, 900ms) var(--cata-ease, ease-out) backwards;
+/* The live reveal on the guest's phone: the band's colour wipes down from the top, then the drawing grows in, then the name and personality rise. */
+.cata-reveal--staged .cata-reveal-band {
+  animation: cata-wipe var(--cata-stage) var(--cata-ease) backwards;
 }
-.cata-reveal--phone .cata-reveal-band .cata-illustration {
-  animation: cata-grow var(--cata-step, 400ms) var(--cata-pop, ease-out) calc(var(--cata-stage, 900ms) * 0.6) backwards;
+.cata-reveal--staged .cata-reveal-band .cata-illustration {
+  animation: cata-grow var(--cata-step) var(--cata-pop) calc(var(--cata-stage) * 0.6) backwards;
 }
-.cata-reveal--phone .cata-reveal-name,
-.cata-reveal--phone .cata-reveal-personality {
-  animation: cata-reveal-rise var(--cata-step, 400ms) var(--cata-ease, ease-out) calc(var(--cata-stage, 900ms) * 0.6 + 300ms) backwards;
+.cata-reveal--staged .cata-reveal-name,
+.cata-reveal--staged .cata-reveal-personality {
+  animation: cata-reveal-rise var(--cata-step) var(--cata-ease) calc(var(--cata-stage) * 0.6 + 300ms) backwards;
 }
 @keyframes cata-wipe {
   from {
@@ -261,13 +261,5 @@
   from {
     opacity: 0;
     transform: translateY(16px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cata-reveal--phone .cata-reveal-band,
-  .cata-reveal--phone .cata-reveal-band .cata-illustration,
-  .cata-reveal--phone .cata-reveal-name,
-  .cata-reveal--phone .cata-reveal-personality {
-    animation: none;
   }
 }
