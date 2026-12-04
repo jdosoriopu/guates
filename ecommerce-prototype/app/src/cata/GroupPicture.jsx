@@ -1,6 +1,8 @@
 import React, { useId } from "react";
 import { decimal } from "./guest-logic.js";
 import { Flavour } from "./Flavour.jsx";
+import { MomentStrips } from "./MomentStrips.jsx";
+import { STAGE_COPY } from "./stages.js";
 import { entryOf, familyBars, fillOf, knownGroup, labelOf } from "./wheel-logic.js";
 import "./group-picture.css";
 
@@ -61,6 +63,8 @@ function FamilyBars({ group }) {
   );
 }
 
+const surpriseText = (id, moment) => (moment ? `${labelOf(id)}, en ${STAGE_COPY[moment].name.toLowerCase()}` : labelOf(id));
+
 export function GroupPicture({ group: raw, level }) {
   const group = knownGroup(raw);
   if (group.people === 0) return <p className="cata-reveal-part">Nadie alcanzó a anotar este café.</p>;
@@ -71,14 +75,22 @@ export function GroupPicture({ group: raw, level }) {
       level={level}
       title={`Lo que encontró el grupo (${group.people} ${group.people === 1 ? "persona" : "personas"})`}
     >
-      {wheel ? <FamilyBars group={group} /> : <WordBars group={group} />}
+      {group.moments ? (
+        <MomentStrips moments={group.moments} hidden={group.surprises} />
+      ) : wheel ? (
+        <FamilyBars group={group} />
+      ) : (
+        <WordBars group={group} />
+      )}
       {group.surprises.length > 0 && (
         <div className="cata-surprises">
           <Subheading className="cata-surprises-title">Solo una persona encontró…</Subheading>
           {wheel ? (
             <ul className="cata-surprises-flavours">
               {group.surprises.map((id) => (
-                <Flavour key={id} id={id} as="li" />
+                <Flavour key={id} id={id} as="li">
+                  {surpriseText(id, group.surpriseMoments?.[id])}
+                </Flavour>
               ))}
             </ul>
           ) : (

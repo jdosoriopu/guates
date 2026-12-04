@@ -1,6 +1,6 @@
 import { MOMENTS, stageIndex } from "../../generated/cata-stages.js";
 import { ENTRIES } from "../../generated/cata-wheel.js";
-import { sameAnswers } from "./drafts.js";
+import { EMPTY, sameAnswers } from "./drafts.js";
 
 export const draftKey = (position, moment = null) => (moment ? `${position}:${moment}` : position);
 
@@ -86,4 +86,26 @@ export function stripSegments(layer, { limit = 4, hidden = [] } = {}) {
     share: f.count / total,
     word: f.words.find((w) => ENTRIES.has(w.id) && !hide.has(w.id))?.id ?? null,
   }));
+}
+
+const union = (lists) => [...new Set(lists.flat())];
+
+// The guest's own view of a coffee in a cata by moments: the cierre and each moment from the phone's draft when it
+// has one, else from the server. `words` is everything the guest picked; `countedPicks` is what reached the group.
+export function momentOwn(coffee, drafts) {
+  const all = drafts.all();
+  const base = all[coffee.position] ? drafts.get(coffee.position) : { ...EMPTY, ...coffee.answers };
+  const moments = Object.fromEntries(
+    MOMENTS.map((m) => {
+      const key = draftKey(coffee.position, m);
+      return [m, all[key] ? drafts.get(key) : { ...EMPTY, words: coffee.moments?.[m] ?? [] }];
+    }),
+  );
+  const picks = Object.values(moments);
+  return {
+    ...base,
+    words: union(picks.map((p) => p.words)),
+    countedPicks: union(picks.map((p) => (p.missed ? [] : (p.counted ?? p).words))),
+    moments,
+  };
 }

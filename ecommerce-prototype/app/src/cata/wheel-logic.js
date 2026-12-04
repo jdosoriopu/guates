@@ -22,17 +22,23 @@ export function cupText(ids) {
 }
 
 const knownWords = (words) => words.filter((w) => ENTRIES.has(w.id));
+const knownFamilies = (families) => families.filter((f) => ENTRIES.has(f.id)).map((f) => ({ ...f, words: knownWords(f.words) }));
 
 // A phone or room that has not reloaded since a deploy can hear of entries its copy of the wheel lacks: they are
 // left out and the rest is drawn. A known family keeps its count even when one of its words is dropped.
 export function knownGroup(group) {
   if (group?.vocabulary !== "rueda") return group;
-  return {
+  const kept = {
     ...group,
-    families: group.families.filter((f) => ENTRIES.has(f.id)).map((f) => ({ ...f, words: knownWords(f.words) })),
+    families: knownFamilies(group.families),
     words: group.words.filter((w) => ENTRIES.has(w.word)),
     surprises: known(group.surprises),
   };
+  if (group.moments) kept.moments = group.moments.map((layer) => ({ ...layer, families: knownFamilies(layer.families) }));
+  if (group.surpriseMoments) {
+    kept.surpriseMoments = Object.fromEntries(Object.entries(group.surpriseMoments).filter(([id]) => ENTRIES.has(id)));
+  }
+  return kept;
 }
 
 export function knownFinale(finale) {

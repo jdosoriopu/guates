@@ -4,7 +4,7 @@ import { createDrafts } from "./drafts.js";
 import { coffeeOpen, guestScreen, leaveCata, nameStore, reconcile } from "./guest-logic.js";
 import { safeStorage } from "./storage.js";
 import { createSaveQueue } from "./save-queue.js";
-import { draftKey, keyOpen, listoKey, parseKey, reconcileMoments } from "./moment-logic.js";
+import { draftKey, keyOpen, listoKey, momentOwn, parseKey, reconcileMoments } from "./moment-logic.js";
 import { MomentSheet } from "./MomentSheet.jsx";
 import { CierreSheet } from "./CierreSheet.jsx";
 import { usePolling } from "./usePolling.js";
@@ -135,7 +135,10 @@ function GuestSession({ code, token, drafts, persistent, guestName, notice, focu
   };
   const stageDone = (s) => (drafts.all()[listoKey(s)] ? drafts.get(listoKey(s)).done : (data?.done ?? []).includes(s));
 
-  const ownFor = (coffee) => (drafts.all()[coffee.position] ? drafts.get(coffee.position) : coffee.answers);
+  const ownFor = (coffee) => {
+    if (byMoments(data)) return momentOwn(coffee, drafts);
+    return drafts.all()[coffee.position] ? drafts.get(coffee.position) : coffee.answers;
+  };
 
   if (error?.status === 404) {
     return (

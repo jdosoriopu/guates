@@ -92,3 +92,143 @@
   border-radius: var(--radius-md);
   font-size: 15px;
 }
+
+/* The recount by moments: one strip per moment, its families as wide as their share of the row. */
+.cata-strips {
+  list-style: none;
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+}
+.cata-strip-row {
+  display: grid;
+  gap: var(--space-1);
+}
+.cata-strip-name {
+  font: 600 16px/20px var(--font-slab);
+}
+.cata-strip-name small {
+  margin-left: var(--space-2);
+  font: 400 14px/20px var(--font-sans);
+}
+.cata-strip {
+  display: flex;
+  height: 44px;
+  border: 1.5px solid var(--cafe-de-origen);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.cata-strip-empty {
+  align-self: center;
+  padding: 0 var(--space-3);
+  font: 400 14px/18px var(--font-sans);
+}
+.cata-strip-seg {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-width: 2.5em;
+  border-right: 1.5px solid var(--cafe-de-origen);
+}
+.cata-strip-seg:last-child {
+  border-right: 0;
+}
+.cata-strip-text {
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+  font: 700 14px/18px var(--font-slab);
+}
+.cata-strip-count {
+  font-variant-numeric: tabular-nums;
+}
+.cata-strip-word {
+  font: 400 13px/18px var(--font-sans);
+}
+/* A narrow segment drops its word first, then its family's name; the count always stays. */
+@container (max-width: 150px) {
+  .cata-strip-word {
+    display: none;
+  }
+}
+@container (max-width: 80px) {
+  .cata-strip-family {
+    display: none;
+  }
+}
+
+.cata-strips--room {
+  gap: var(--space-4);
+}
+.cata-strips--room .cata-strip-row {
+  grid-template-columns: 9.5em 1fr;
+  align-items: center;
+  gap: var(--space-4);
+}
+.cata-strips--room .cata-strip-name {
+  font-size: 22px;
+  line-height: 26px;
+}
+.cata-strips--room .cata-strip-name small {
+  display: block;
+  margin: 0;
+}
+.cata-strips--room .cata-strip {
+  height: 56px;
+  border-radius: var(--radius-lg);
+}
+.cata-strips--room .cata-strip-text {
+  padding: 0 var(--space-3);
+  font-size: 18px;
+  line-height: 22px;
+}
+.cata-strips--room .cata-strip-word {
+  font-size: 16px;
+}
+
+/* The guest's own five cups, one per moment, each with its picks beneath. */
+.cata-own-moments {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+}
+.cata-own-moment {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  text-align: center;
+}
+.cata-own-moment-name {
+  font: 500 13px/16px var(--font-sans);
+}
+.cata-own-moment-picks {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+.cata-own-moment-picks .cata-flavour {
+  justify-content: center;
+  min-height: 24px;
+  padding: 2px 6px;
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+.cata-own-moment .cata-own-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}

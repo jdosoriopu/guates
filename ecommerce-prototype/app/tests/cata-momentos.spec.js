@@ -328,3 +328,106 @@ test("the cierre arrives over an open family sheet and is announced", async ({ p
   await expect(guest.getByText("Empezamos: cierre.")).toHaveCount(0);
   await guest.context().close();
 });
+
+const MOMENT_NAMES = ["Fragancia", "Aroma", "Caliente", "Tibio", "Frío"];
+
+// Three guests on café 1: Ana and Beto find mora in caliente, Caro in aroma, and only Ana finds zorrillo, in frío.
+const NIGHT = {
+  Ana: { fragancia: ["Dulce", "Miel"], caliente: ["Afrutado", "Mora"], frio: ["Otros", "Zorrillo"] },
+  Beto: { fragancia: ["Dulce", "Miel"], caliente: ["Afrutado", "Mora"] },
+  Caro: { aroma: ["Afrutado", "Mora"] },
+};
+
+async function throughTheNight(page, browser, name) {
+  await login(page);
+  const cata = await createCata(page, { name, coffees: LOTES(2), vocabulary: "rueda", format: "momentos" });
+  const h = host(page, cata.id);
+  await h.abrir();
+  const phones = {};
+  for (const guest of Object.keys(NIGHT)) phones[guest] = await joinAs(browser, cata.code, guest);
+  for (const [i, stage] of ["fragancia", "aroma", "caliente", "tibio", "frio"].entries()) {
+    await h.etapa(stage);
+    const title = MOMENT_NAMES[i];
+    for (const [guest, picks] of Object.entries(NIGHT)) {
+      const phone = phones[guest];
+      await expect(phone.getByRole("heading", { level: 1 })).toContainText(title);
+      if (!picks[stage]) continue;
+      await pick(phone, ...picks[stage]);
+      await expect(phone.getByText("Guardado")).toBeVisible();
+    }
+  }
+  await h.etapa("cierre");
+  await h.etapa("resultados");
+  for (const phone of Object.values(phones)) await expect(phone.getByRole("heading", { name: "Ya vienen los resultados" })).toBeVisible();
+  return { ...cata, h, phones };
+}
+
+const strips = (scope) => scope.getByRole("list", { name: "Momentos" }).getByRole("img");
+const ownCups = (scope) => scope.getByRole("region", { name: "Lo que encontraste tú" }).getByRole("img", { name: /^Tu taza/ });
+
+test("the recount on the phone shows the five moments and my five cups", async ({ page, browser }) => {
+  const { h, phones } = await throughTheNight(page, browser, "Cata del recuento");
+  const { Ana, Beto } = phones;
+  await h.recuento(1);
+
+  await expect(Ana.getByRole("heading", { name: "Esto encontró la sala", level: 1 })).toBeVisible();
+  await expect(strips(Ana)).toHaveCount(5);
+  for (const [i, moment] of MOMENT_NAMES.entries()) await expect(strips(Ana).nth(i)).toHaveAttribute("aria-label", new RegExp(`^${moment}: `));
+  await expect(strips(Ana).nth(2)).toHaveAttribute("aria-label", "Caliente: afrutado 2, mora");
+  await expect(strips(Ana).nth(3)).toHaveAttribute("aria-label", "Tibio: nadie anotó");
+  // Zorrillo is the night's surprise: not a word on the frío strip, but in the surprises with its moment.
+  await expect(strips(Ana).nth(4)).toHaveAttribute("aria-label", "Frío: otros 1");
+  await expect(Ana.getByText("zorrillo, en frío", { exact: true })).toBeVisible();
+
+  await expect(ownCups(Ana)).toHaveCount(5);
+  await expect(ownCups(Ana).nth(2)).toHaveAttribute("aria-label", "Tu taza: mora");
+  await expect(ownCups(Ana).nth(3)).toHaveAttribute("aria-label", "Tu taza, vacía");
+  await expect(Ana.getByText("Solo tú encontraste zorrillo.", { exact: true })).toBeVisible();
+  await expect(Beto.getByRole("heading", { name: "Esto encontró la sala", level: 1 })).toBeVisible();
+  await expect(Beto.getByText(/^Solo tú encontraste/)).toHaveCount(0);
+  await expect(Ana.locator("body")).not.toContainText("Lote 1");
+  for (const phone of Object.values(phones)) await phone.context().close();
+});
+
+test("the reveal and the summary keep the moments", async ({ page, browser }) => {
+  const { h, phones } = await throughTheNight(page, browser, "Cata que revela");
+  const { Ana } = phones;
+  await h.recuento(1);
+  await h.revelar(1);
+
+  const card = Ana.getByRole("article", { name: "Café 1 era…" });
+  await expect(card).toContainText("Lote 1");
+  await expect(strips(card)).toHaveCount(5);
+  await expect(strips(card).nth(2)).toHaveAttribute("aria-label", "Caliente: afrutado 2, mora");
+  await expect(ownCups(card)).toHaveCount(5);
+
+  await h.recuento(2);
+  await h.revelar(2);
+  await h.terminar();
+  await expect(Ana.getByRole("heading", { name: "Tu cata", level: 1 })).toBeVisible();
+  for (const n of [1, 2]) {
+    const summary = Ana.getByRole("article", { name: `Café ${n} era…` });
+    await expect(summary).toContainText(`Lote ${n}`);
+    await expect(ownCups(summary)).toHaveCount(5);
+  }
+  await expect(strips(Ana.getByRole("article", { name: "Café 1 era…" }))).toHaveCount(5);
+  await expect(ownCups(Ana.getByRole("article", { name: "Café 1 era…" })).first()).toHaveAttribute("aria-label", "Tu taza: miel");
+  for (const phone of Object.values(phones)) await phone.context().close();
+});
+
+test("a guest who arrived for the results sees them with empty cups", async ({ page, browser }) => {
+  const { h, code, phones } = await throughTheNight(page, browser, "Cata con visita tardía");
+  const dora = await newPhone(browser);
+  await dora.goto(`/cata/${code}`);
+  await dora.getByLabel("Tu nombre", { exact: true }).fill("Dora");
+  await dora.getByRole("button", { name: "Entrar" }).click();
+  await expect(dora.getByRole("heading", { name: "Ya vienen los resultados" })).toBeVisible();
+  await h.recuento(1);
+
+  await expect(dora.getByRole("heading", { name: "Esto encontró la sala", level: 1 })).toBeVisible();
+  await expect(strips(dora)).toHaveCount(5);
+  await expect(ownCups(dora)).toHaveCount(5);
+  for (let i = 0; i < 5; i++) await expect(ownCups(dora).nth(i)).toHaveAttribute("aria-label", "Tu taza, vacía");
+  await expect(dora.getByText("No encontramos esta cata.")).toHaveCount(0);
+  for (const phone of [...Object.values(phones), dora]) await phone.context().close();
+});

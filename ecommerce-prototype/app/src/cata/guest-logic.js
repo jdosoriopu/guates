@@ -49,7 +49,7 @@ const PARTLY = "Tus últimos cambios no alcanzaron a entrar en el resultado del 
 
 export const ownNote = (own) => (own?.missed ? MISSED : own?.counted ? PARTLY : null);
 
-const countedWords = (own) => (own.missed ? [] : (own.counted ?? own).words);
+const countedWords = (own) => own.countedPicks ?? (own.missed ? [] : (own.counted ?? own).words);
 
 // A word is shared when someone else in the group chose it too, so the guest's own counted copy is taken out first.
 export function sharedWith(own, group) {

@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createDrafts, EMPTY } from "../src/cata/drafts.js";
-import { guestScreen } from "../src/cata/guest-logic.js";
+import { guestScreen, onlyYours } from "../src/cata/guest-logic.js";
 import { STAGE_COPY, listoLabel } from "../src/cata/stages.js";
+import { knownGroup } from "../src/cata/wheel-logic.js";
 import {
-  draftKey, listoKey, parseKey, stageOfKey, keyOpen, keyLocked, momentScreen, reconcileMoments, tabCups, stripSegments,
+  draftKey, listoKey, parseKey, stageOfKey, keyOpen, keyLocked, momentScreen, reconcileMoments, tabCups, stripSegments, momentOwn,
 } from "../src/cata/moment-logic.js";
 
 const fakeStorage = () => {
@@ -197,4 +198,56 @@ test("a strip keeps four families, shares add to one, and a surprise is not its 
   assert.equal(stripSegments(layer, {})[0].word, MORA);
   assert.equal(stripSegments(layer, { limit: 2 }).length, 2);
   assert.deepEqual(stripSegments({ moment: "frio", people: 0, families: [] }, {}), []);
+});
+
+test("a stale wheel drops unknown families from the strips and unknown surprises from their moments", () => {
+  const group = {
+    vocabulary: "rueda",
+    people: 2,
+    families: [],
+    words: [],
+    surprises: [ROSA, "no/en/esta-rueda"],
+    moments: [
+      {
+        moment: "caliente",
+        people: 2,
+        families: [
+          { id: "afrutado", count: 2, words: [{ id: MORA, count: 2 }, { id: "afrutado/no-esta", count: 1 }] },
+          { id: "no-en-esta-rueda", count: 1, words: [] },
+        ],
+      },
+      { moment: "frio", people: 0, families: [] },
+    ],
+    surpriseMoments: { [ROSA]: "frio", "no/en/esta-rueda": "tibio" },
+  };
+  const known = knownGroup(group);
+  assert.deepEqual(known.moments[0].families, [{ id: "afrutado", count: 2, words: [{ id: MORA, count: 2 }] }]);
+  assert.deepEqual(known.moments[1], { moment: "frio", people: 0, families: [] });
+  assert.deepEqual(known.surpriseMoments, { [ROSA]: "frio" });
+  assert.deepEqual(known.surprises, [ROSA]);
+  assert.equal(knownGroup({ ...group, moments: undefined, surpriseMoments: undefined }).moments, undefined);
+});
+
+test("the guest's own moments come from the drafts, else from the server, and only counted picks are theirs alone", () => {
+  const drafts = newDrafts();
+  drafts.adopt("1:fragancia", { words: [MORA] });
+  drafts.set("1:frio", { words: [ROSA, MIEL] });
+  drafts.markPartly("1:frio", { words: [ROSA] });
+  drafts.set("1:tibio", { words: [FRESA] });
+  drafts.markMissed("1:tibio");
+  const coffee = { position: 1, answers: { ...EMPTY, liking: 4 }, moments: { fragancia: [FRESA], aroma: [MIEL] } };
+  const own = momentOwn(coffee, drafts);
+  assert.deepEqual(own.moments.fragancia.words, [MORA]);
+  assert.deepEqual(own.moments.aroma.words, [MIEL]);
+  assert.deepEqual(own.moments.caliente.words, []);
+  assert.equal(own.moments.tibio.missed, true);
+  assert.deepEqual(own.moments.frio.counted.words, [ROSA]);
+  assert.equal(own.liking, 4);
+  assert.deepEqual(own.words.sort(), [MORA, MIEL, FRESA, ROSA].sort());
+  assert.deepEqual(own.countedPicks.sort(), [MORA, MIEL, ROSA].sort());
+  assert.deepEqual(onlyYours(own, { surprises: [FRESA, ROSA] }), [ROSA]);
+
+  const late = momentOwn({ position: 2, answers: null, moments: {} }, drafts);
+  assert.deepEqual(Object.keys(late.moments), ["fragancia", "aroma", "caliente", "tibio", "frio"]);
+  assert.deepEqual(late.words, []);
 });

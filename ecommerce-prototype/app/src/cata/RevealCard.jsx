@@ -3,6 +3,8 @@ import { BODY, revealText } from "./coffees.js";
 import { hasContent } from "./drafts.js";
 import { ownNote, sharedWith } from "./guest-logic.js";
 import { mostPrecise } from "../../generated/cata-wheel.js";
+import { MOMENTS } from "../../generated/cata-stages.js";
+import { STAGE_COPY } from "./stages.js";
 import { Cup } from "./Cup.jsx";
 import { Flavour } from "./Flavour.jsx";
 import { labelOf } from "./wheel-logic.js";
@@ -12,8 +14,34 @@ import { processNote } from "./process.js";
 import "./shared.css";
 import "./reveal.css";
 
+export function OwnMoments({ own }) {
+  return (
+    <ul className="cata-own-moments">
+      {MOMENTS.map((moment) => {
+        const picks = own[moment] ?? { words: [] };
+        const note = ownNote(picks);
+        return (
+          <li key={moment} className="cata-own-moment">
+            <span className="cata-own-moment-name">{STAGE_COPY[moment].name}</span>
+            <Cup ids={picks.words} size={44} />
+            {picks.words.length > 0 && (
+              <ul className="cata-own-moment-picks">
+                {mostPrecise(picks.words).map((id) => (
+                  <Flavour key={id} id={id} as="li" />
+                ))}
+              </ul>
+            )}
+            {note && <p className="cata-own-note">{note}</p>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function Own({ own, group, vocabulary, level }) {
-  if (!own || !(hasContent(own) || own.counted)) {
+  const byMoments = Boolean(own?.moments);
+  if (!byMoments && (!own || !(hasContent(own) || own.counted))) {
     return (
       <Region level={level} title="Lo que encontraste tú">
         <p>No alcanzaste a probarlo.</p>
@@ -26,7 +54,9 @@ export function Own({ own, group, vocabulary, level }) {
   const picks = wheel ? mostPrecise(own.words) : [];
   return (
     <Region level={level} title="Lo que encontraste tú">
-      {wheel ? (
+      {byMoments ? (
+        <OwnMoments own={own.moments} />
+      ) : wheel ? (
         <div className="cata-own-cup">
           <Cup ids={own.words} size={72} />
           {picks.length > 0 && (
