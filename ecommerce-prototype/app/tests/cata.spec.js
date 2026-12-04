@@ -1430,6 +1430,15 @@ async function openWheel(page, browser, name) {
 const tile = (phone, family) => phone.getByRole("button", { name: new RegExp(`^${family}(, \\d+ elegidas?)?$`) });
 const cup = (phone, name) => phone.getByRole("img", { name, exact: true });
 
+// What must not move as the guest picks: the tray's height, where "Ahora, un sorbo" sits and how tall the page is.
+async function wheelLayout(phone) {
+  await phone.evaluate(() => window.scrollTo(0, 0));
+  const tray = await phone.locator(".cata-wheel-tray").boundingBox();
+  const action = await phone.getByRole("button", { name: "Ahora, un sorbo" }).boundingBox();
+  const page = await phone.evaluate(() => document.scrollingElement.scrollHeight);
+  return { tray: tray.height, action: { y: action.y, height: action.height }, page };
+}
+
 async function tabTo(phone, locator, limit = 80) {
   for (let i = 0; i < limit; i++) {
     if (await locator.evaluate((el) => el === document.activeElement)) return;
@@ -1444,6 +1453,7 @@ test("a guest reaches an outer word in two taps and removes it from the cup", as
   await expect(guest.getByText("Basada en la Rueda de Sabores del Catador de Café, SCA y World Coffee Research.")).toBeVisible();
   await expect(guest.getByText("Todavía vacía. Sin afán.")).toBeVisible();
   await expect(guest.getByRole("heading", { name: "Tu taza", exact: true })).toBeVisible();
+  const empty = await wheelLayout(guest);
 
   const afrutado = tile(guest, "Afrutado");
   await expect(afrutado).toHaveAccessibleName("Afrutado");
@@ -1467,6 +1477,8 @@ test("a guest reaches an outer word in two taps and removes it from the cup", as
 
   await expect(cup(guest, "Tu taza: mora")).toBeAttached();
   await expect(guest.getByText("Guardado")).toBeVisible();
+  expect(await wheelLayout(guest)).toEqual(empty);
+  expect((await guest.getByRole("button", { name: "Quitar mora", exact: true }).boundingBox()).height).toBeGreaterThanOrEqual(44);
   await guest.getByRole("button", { name: "Quitar mora", exact: true }).click();
   await expect(cup(guest, "Tu taza, vacía")).toBeAttached();
   await expect(guest.getByRole("status").filter({ hasText: "mora, quitada" })).toHaveCount(1);
@@ -1538,6 +1550,8 @@ test("forty picks fill the cup, the next is refused, and the step still fits a s
   const words = WHEEL.flatMap((f) => f.groups.flatMap((g) => g.words.map((w) => w.id))).slice(0, MAX_PICKS);
   expect(words).toHaveLength(40);
   expect(words.some((id) => id.startsWith("otros/"))).toBe(false);
+  await expect(guest.getByText("Todavía vacía. Sin afán.")).toBeVisible();
+  const empty = await wheelLayout(guest);
   const { token } = await guest.evaluate((k) => JSON.parse(localStorage.getItem(k)), `guates.cata.${code}`);
   const saved = await guest.request.put(`/api/cata/${code}/answers/1`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -1550,9 +1564,8 @@ test("forty picks fill the cup, the next is refused, and the step still fits a s
 
   expect(await guest.evaluate(() => document.scrollingElement.scrollWidth)).toBeLessThanOrEqual(320);
   await expect(guest.getByRole("button", { name: "Ahora, un sorbo" })).toBeInViewport();
-  const tray = guest.locator(".cata-wheel-tray");
-  const box = await tray.boundingBox();
-  expect(box.height).toBeLessThanOrEqual(140);
+  expect(await wheelLayout(guest)).toEqual(empty);
+  for (const pill of await guest.getByRole("button", { name: /^Quitar / }).all()) expect((await pill.boundingBox()).height).toBeGreaterThanOrEqual(44);
 
   const statuses = [];
   guest.on("response", (res) => {
