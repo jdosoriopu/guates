@@ -1,6 +1,7 @@
 import React, { forwardRef } from "react";
 import { hasContent } from "./drafts.js";
-import { RevealCard, revealText } from "./RevealCard.jsx";
+import { revealText } from "./coffees.js";
+import { RevealCard } from "./RevealCard.jsx";
 
 function NightLines({ finale }) {
   if (!finale) return null;

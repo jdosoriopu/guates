@@ -567,12 +567,6 @@
     transform: scale(1.08);
   }
 }
-@keyframes cata-rise {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-}
 @keyframes cata-drop {
   from {
     opacity: 0;

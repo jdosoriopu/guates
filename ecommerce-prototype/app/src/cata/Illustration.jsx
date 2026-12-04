@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import "./shared.css";
 
 // One literal import per name, so Vite gives each illustration its own chunk.
 const SOURCES = {

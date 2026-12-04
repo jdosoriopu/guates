@@ -1,8 +1,8 @@
 import React from "react";
+import { revealText } from "./coffees.js";
 import { Illustration } from "./Illustration.jsx";
 import { Logo } from "./Logo.jsx";
 import { useBeats } from "./motion.js";
-import { revealText } from "./RevealCard.jsx";
 import { finaleParts } from "./room-logic.js";
 
 function Thanks() {

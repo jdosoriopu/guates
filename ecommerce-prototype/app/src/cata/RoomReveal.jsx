@@ -1,8 +1,9 @@
 import React, { useId } from "react";
 import { Illustration } from "./Illustration.jsx";
 import { beatClass, useBeats } from "./motion.js";
-import { revealText } from "./RevealCard.jsx";
+import { revealText } from "./coffees.js";
 import { barsFor, echoedInNotes } from "./room-logic.js";
+import "./shared.css";
 
 export function RoomReveal({ position, identity, group, play }) {
   const headingId = useId();

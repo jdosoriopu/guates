@@ -1,5 +1,6 @@
 import React, { useId } from "react";
 import { decimal } from "./guest-logic.js";
+import "./group-picture.css";
 
 export const SCALES = [
   ["sweetness", "Dulzor"],

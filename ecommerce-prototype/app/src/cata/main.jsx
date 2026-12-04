@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import "../../../../guates-design-system/components/bundle.css";
 import "./cata.css";
+import "./shared.css";
 import "./experience.css";
 import { App } from "./App.jsx";
 

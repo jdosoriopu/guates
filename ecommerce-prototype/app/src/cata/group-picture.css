@@ -1,0 +1,66 @@
+/* GroupPicture: the room's answers on the phone's count, the reveal card and the dashboard. */
+.cata-h3 {
+  font: 600 16px/22px var(--font-slab);
+  margin: 0 0 var(--space-2);
+}
+.cata-reveal-part {
+  margin-top: var(--space-6);
+}
+.cata-bars {
+  list-style: none;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.cata-bars li {
+  display: grid;
+  grid-template-columns: 8.5em 1fr 2em;
+  align-items: center;
+  gap: var(--space-2);
+}
+.cata-bar {
+  display: block;
+  height: 12px;
+}
+.cata-bar span {
+  display: block;
+  height: 100%;
+  background: currentColor;
+}
+.cata-bar-count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cata-averages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+}
+.cata-averages dt {
+  font-size: 14px;
+}
+.cata-averages dd {
+  margin: 0;
+  font: 600 20px/26px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Words chosen by exactly one person, picked by the server. */
+.cata-surprises {
+  margin: 0 0 var(--space-4);
+}
+.cata-surprises-title {
+  font: 500 16px/22px var(--font-slab);
+  margin: 0 0 var(--space-1);
+}
+.cata-surprises-words {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  font: 400 28px/1.2 var(--font-brush);
+}

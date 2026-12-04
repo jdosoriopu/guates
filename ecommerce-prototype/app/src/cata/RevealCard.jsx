@@ -1,10 +1,11 @@
 import React, { forwardRef, useId } from "react";
-import { BODY, coffeeLook } from "./coffees.js";
+import { BODY, revealText } from "./coffees.js";
 import { hasContent } from "./drafts.js";
 import { ownNote, sharedWith } from "./guest-logic.js";
 import { GroupPicture, Region, SCALES } from "./GroupPicture.jsx";
 import { Illustration } from "./Illustration.jsx";
-import { processLine, processNote } from "./process.js";
+import { processNote } from "./process.js";
+import "./shared.css";
 import "./reveal.css";
 
 export function Own({ own, group, level }) {
@@ -47,14 +48,6 @@ export function Own({ own, group, level }) {
       {note && <p className="cata-own-note">{note}</p>}
     </Region>
   );
-}
-
-// A branded coffee is shown by its Guates name, with the variant it was in the detail line.
-export function revealText(identity) {
-  const look = coffeeLook(identity.contentKey);
-  const branded = look.name != null;
-  const detail = [branded ? identity.name : null, processLine(identity.process)].filter(Boolean).join(" · ");
-  return { look, name: branded ? look.name : identity.name, detail };
 }
 
 export const RevealCard = forwardRef(function RevealCard({ position, identity, group, own, level = 2, staged = false, kicker = `Café ${position} era…`, children }, headingRef) {
