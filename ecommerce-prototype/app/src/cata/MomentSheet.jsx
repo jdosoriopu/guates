@@ -13,6 +13,31 @@ const PARTS = STAGES.slice(0, 6);
 const MOMENT = { ground: "crema-de-papel", ink: "cafe-de-origen" };
 const PANEL = "cata-moment-panel";
 
+// The six-part progress mark and the stage's name, shared by the moments and the cierre.
+export function StageMark({ stage }) {
+  const copy = STAGE_COPY[stage];
+  const index = PARTS.indexOf(stage);
+  return (
+    <>
+      <span className="cata-moment-parts" aria-hidden="true">
+        {PARTS.map((s, i) => (
+          <span key={s} className={`cata-moment-part${i <= index ? " is-on" : ""}`} />
+        ))}
+      </span>
+      <div className="cata-moment-title">
+        <h1 className="cata-step-count">
+          {copy.name}
+          {copy.gloss && <span className="cata-moment-gloss"> · {copy.gloss}</span>}
+        </h1>
+        <span className="cata-moment-of">
+          <span className="g-visually-hidden">Etapa </span>
+          {index + 1} de {PARTS.length}
+        </span>
+      </div>
+    </>
+  );
+}
+
 export const MomentSheet = forwardRef(function MomentSheet(
   { stage, coffees, drafts, done, arrived, status, message, onPicks, onDone },
   headingRef,
@@ -21,7 +46,6 @@ export const MomentSheet = forwardRef(function MomentSheet(
   const [notice, setNotice] = useState(arrived ? `Empezamos: ${STAGE_COPY[stage].name.toLowerCase()}.` : "");
   const moved = useRef(false);
   const copy = STAGE_COPY[stage];
-  const index = PARTS.indexOf(stage);
   const look = done ? DONE : MOMENT;
   const cups = tabCups(coffees, drafts, stage);
   const picks = drafts.get(draftKey(current, stage)).words;
@@ -62,21 +86,7 @@ export const MomentSheet = forwardRef(function MomentSheet(
       onKeyDown={() => notice && setNotice("")}
     >
       <header className="cata-moment-top">
-        <span className="cata-moment-parts" aria-hidden="true">
-          {PARTS.map((s, i) => (
-            <span key={s} className={`cata-moment-part${i <= index ? " is-on" : ""}`} />
-          ))}
-        </span>
-        <div className="cata-moment-title">
-          <h1 className="cata-step-count">
-            {copy.name}
-            {copy.gloss && <span className="cata-moment-gloss"> · {copy.gloss}</span>}
-          </h1>
-          <span className="cata-moment-of">
-            <span className="g-visually-hidden">Etapa </span>
-            {index + 1} de {PARTS.length}
-          </span>
-        </div>
+        <StageMark stage={stage} />
         <p role="status" className="cata-moment-notice">
           {notice}
         </p>

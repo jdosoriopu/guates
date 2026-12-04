@@ -12,9 +12,32 @@ const SCALES = [
   { key: "body", label: "Cuerpo", hint: "Qué tan pesado se siente en la boca: como agua o como leche.", low: "ligero", high: "denso" },
 ];
 
-const QUESTIONS = { words: "¿A qué te huele y a qué te sabe?", feel: "¿Cómo lo sientes?", liking: "¿Qué tanto te gustó?" };
+export const QUESTIONS = { words: "¿A qué te huele y a qué te sabe?", feel: "¿Cómo lo sientes?", liking: "¿Qué tanto te gustó?" };
 
 const STATUS = { saving: "Guardando…", saved: "Guardado" };
+
+export const FeelFields = ({ answers, onChange }) =>
+  SCALES.map((s) => <Scale key={s.key} {...s} value={answers[s.key]} onChange={(v) => onChange({ [s.key]: v })} />);
+
+export function LikingFields({ answers, onChange }) {
+  return (
+    <>
+      <Scale label={QUESTIONS.liking} labelHidden low="poco" high="mucho" value={answers.liking} onChange={(v) => onChange({ liking: v })} />
+      <label htmlFor="q-text" className="cata-scale-label">
+        Tus palabras (opcional)
+      </label>
+      <textarea
+        id="q-text"
+        className="cata-textarea"
+        rows={3}
+        maxLength={280}
+        placeholder="Me recordó a…"
+        value={answers.text}
+        onChange={(e) => onChange({ text: e.target.value })}
+      />
+    </>
+  );
+}
 
 export const Sheet = forwardRef(function Sheet({ position, total, vocabulary, words, answers, status, message, onChange }, headingRef) {
   const [step, setStep] = useState(() => firstStep(answers));
@@ -74,24 +97,8 @@ export const Sheet = forwardRef(function Sheet({ position, total, vocabulary, wo
           </div>
         </>
       ),
-    feel: SCALES.map((s) => <Scale key={s.key} {...s} value={answers[s.key]} onChange={(v) => change({ [s.key]: v })} />),
-    liking: (
-      <>
-        <Scale label={QUESTIONS.liking} labelHidden low="poco" high="mucho" value={answers.liking} onChange={(v) => change({ liking: v })} />
-        <label htmlFor="q-text" className="cata-scale-label">
-          Tus palabras (opcional)
-        </label>
-        <textarea
-          id="q-text"
-          className="cata-textarea"
-          rows={3}
-          maxLength={280}
-          placeholder="Me recordó a…"
-          value={answers.text}
-          onChange={(e) => change({ text: e.target.value })}
-        />
-      </>
-    ),
+    feel: <FeelFields answers={answers} onChange={change} />,
+    liking: <LikingFields answers={answers} onChange={change} />,
   };
 
   return (

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { OWNER, login, createCata, host, joinAs } from "./cata-helpers.js";
+import { OWNER, login, createCata, host, joinAs, newPhone } from "./cata-helpers.js";
 
 const lote = (n) => ({ source: "otro", name: `Lote ${n}` });
 const LOTES = (n) => Array.from({ length: n }, (_, i) => lote(i + 1));
@@ -187,5 +187,123 @@ test("an old-format cata still shows today's sheet", async ({ page, browser }) =
   await expect(guest.getByRole("heading", { level: 1 })).toHaveText("Café 1 de 2");
   await expect(guest.getByRole("heading", { name: "¿A qué te huele y a qué te sabe?", exact: true })).toBeVisible();
   await expect(guest.getByRole("tablist")).toHaveCount(0);
+  await guest.context().close();
+});
+
+const MOMENTS_TO_CIERRE = ["aroma", "caliente", "tibio", "frio", "cierre"];
+const beans = (phone, name) => phone.getByRole("radiogroup", { name, exact: true });
+const bean = (phone, name, value) => beans(phone, name).getByRole("radio", { name: value, exact: true });
+const question = (phone, text) => phone.getByRole("heading", { name: text, exact: true });
+
+async function guestState(phone, code) {
+  const { token } = await phone.evaluate((k) => JSON.parse(localStorage.getItem(k)), `guates.cata.${code}`);
+  const res = await phone.request.get(`/api/cata/${code}/state`, { headers: { Authorization: `Bearer ${token}` } });
+  return res.json();
+}
+
+async function toCierre(h, guest, { picks = {} } = {}) {
+  for (const stage of MOMENTS_TO_CIERRE) {
+    await h.etapa(stage);
+    if (stage === "cierre") break;
+    await expect(guest.getByRole("heading", { level: 1 })).toContainText(STAGE_NAMES[stage]);
+    const pick1 = picks[stage];
+    if (pick1) {
+      await pick(guest, ...pick1);
+      await expect(guest.getByText("Guardado")).toBeVisible();
+    }
+  }
+}
+const STAGE_NAMES = { aroma: "Aroma", caliente: "Caliente", tibio: "Tibio", frio: "Frío" };
+
+test("at the cierre each coffee gets its scales, its liking and its words", async ({ page, browser }) => {
+  const { code, h, guest } = await openMoment(page, browser, { name: "Cata que cierra" });
+  await pick(guest, "Afrutado", "Mora");
+  await expect(guest.getByText("Guardado")).toBeVisible();
+  await toCierre(h, guest, { picks: { aroma: ["Dulce", "Miel"] } });
+
+  await expect(guest.getByRole("heading", { level: 1 })).toContainText("Cierre");
+  await expect(question(guest, "¿Cómo lo sientes?")).toBeFocused();
+  await expect(tab(guest, 1)).toHaveAttribute("aria-selected", "true");
+  // Mora from fragancia and miel from aroma: the cup on café 1's tab is split in two wedges, café 2's is empty.
+  await expect(tab(guest, 1).locator("path")).toHaveCount(2);
+  await expect(tab(guest, 2).locator("path")).toHaveCount(0);
+
+  await bean(guest, "Dulzor", "4").click();
+  await guest.getByRole("button", { name: "Seguir", exact: true }).click();
+  await expect(question(guest, "¿Qué tanto te gustó?")).toBeFocused();
+  await bean(guest, "¿Qué tanto te gustó?", "5, mucho").click();
+  await guest.getByLabel("Tus palabras (opcional)", { exact: true }).fill("Me recordó a la finca");
+  await guest.getByRole("button", { name: "Café 2", exact: true }).click();
+  await expect(tab(guest, 2)).toHaveAttribute("aria-selected", "true");
+  await expect(question(guest, "¿Cómo lo sientes?")).toBeFocused();
+  await expect(bean(guest, "Dulzor", "4")).toHaveAttribute("aria-checked", "false");
+  await guest.getByRole("button", { name: "Seguir", exact: true }).click();
+  await bean(guest, "¿Qué tanto te gustó?", "2").click();
+  await guest.getByRole("button", { name: "Listo", exact: true }).click();
+  await expect(question(guest, "Listo.")).toBeFocused();
+
+  await expect
+    .poll(async () => (await guestState(guest, code)).coffees.map((c) => c.answers && { sweetness: c.answers.sweetness, liking: c.answers.liking, text: c.answers.text }))
+    .toEqual([
+      { sweetness: 4, liking: 5, text: "Me recordó a la finca" },
+      { sweetness: null, liking: 2, text: "" },
+    ]);
+  await expect.poll(async () => (await guestState(guest, code)).done).toContain("cierre");
+
+  await guest.getByRole("button", { name: "Cambiar mis respuestas", exact: true }).click();
+  await expect(question(guest, "¿Cómo lo sientes?")).toBeFocused();
+  // Café 1 kept its answers when the guest came back to it.
+  await tab(guest, 1).click();
+  await expect(bean(guest, "Dulzor", "4")).toHaveAttribute("aria-checked", "true");
+  await guest.context().close();
+});
+
+test("a guest who arrives at the cierre can still answer", async ({ page, browser }) => {
+  await login(page);
+  const cata = await createCata(page, { name: "Cata tardía", coffees: LOTES(2), vocabulary: "rueda", format: "momentos" });
+  const h = host(page, cata.id);
+  await h.abrir();
+  for (const stage of ["fragancia", ...MOMENTS_TO_CIERRE]) await h.etapa(stage);
+  const guest = await newPhone(browser);
+  await guest.goto(`/cata/${cata.code}`);
+  await guest.getByLabel("Tu nombre", { exact: true }).fill("Beto");
+  await guest.getByRole("button", { name: "Entrar" }).click();
+
+  await expect(guest.getByRole("heading", { level: 1 })).toContainText("Cierre");
+  await expect(question(guest, "¿Cómo lo sientes?")).toBeVisible();
+  await expect(tab(guest, 1).locator("path")).toHaveCount(0);
+  await expect(tab(guest, 2).locator("path")).toHaveCount(0);
+
+  await tab(guest, 2).click();
+  await guest.getByRole("button", { name: "Seguir", exact: true }).click();
+  const listo = guest.getByRole("button", { name: "Listo", exact: true });
+  await expect(listo).toBeDisabled();
+  await bean(guest, "¿Qué tanto te gustó?", "3").click();
+  await expect(listo).toBeEnabled();
+  await expect.poll(async () => (await guestState(guest, cata.code)).coffees[1].answers?.liking).toBe(3);
+  await guest.context().close();
+});
+
+test("after the cierre the phone waits for the results", async ({ page, browser }) => {
+  const { code, h, guest } = await openMoment(page, browser, { name: "Cata que espera" });
+  await toCierre(h, guest);
+  await expect(question(guest, "¿Cómo lo sientes?")).toBeFocused();
+  await guest.getByRole("button", { name: "Seguir", exact: true }).click();
+  await bean(guest, "¿Qué tanto te gustó?", "4").click();
+  await expect(guest.getByText("Guardado")).toBeVisible();
+
+  await guest.context().setOffline(true);
+  await bean(guest, "¿Qué tanto te gustó?", "2").click();
+  await h.etapa("resultados");
+  await guest.context().setOffline(false);
+
+  await expect(guest.getByRole("heading", { name: "Ya vienen los resultados", level: 1 })).toBeFocused();
+  await expect(guest.getByText("Suelta el teléfono: ahora los vemos juntos.")).toBeVisible();
+  await expect.poll(async () => (await guestState(guest, code)).coffees[0].answers?.liking).toBe(4);
+
+  await h.terminar();
+  const own = guest.getByRole("article", { name: "Café 1 era…" }).getByRole("region", { name: "Lo que encontraste tú" });
+  await expect(own).toContainText("2 de 5");
+  await expect(own).toContainText("Tus últimos cambios no alcanzaron a entrar en el resultado del grupo.");
   await guest.context().close();
 });

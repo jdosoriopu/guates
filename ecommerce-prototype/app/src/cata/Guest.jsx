@@ -6,6 +6,7 @@ import { safeStorage } from "./storage.js";
 import { createSaveQueue } from "./save-queue.js";
 import { draftKey, keyOpen, listoKey, parseKey, reconcileMoments } from "./moment-logic.js";
 import { MomentSheet } from "./MomentSheet.jsx";
+import { CierreSheet } from "./CierreSheet.jsx";
 import { usePolling } from "./usePolling.js";
 import { Join, Welcome } from "./Join.jsx";
 import { Sheet } from "./Sheet.jsx";
@@ -220,13 +221,27 @@ function GuestSession({ code, token, drafts, persistent, guestName, notice, focu
           />
         );
       case "cierre":
+        return (
+          <CierreSheet
+            key={stage}
+            ref={headingRef}
+            total={session.total}
+            coffees={data.coffees}
+            drafts={drafts}
+            done={stageDone(stage)}
+            status={save.status}
+            message={save.message}
+            onChange={(position, patch) => change(draftKey(position), patch)}
+            onDone={(done) => change(listoKey(stage), { done })}
+          />
+        );
       case "results":
         return (
           <section>
             <h1 ref={headingRef} tabIndex={-1} className="cata-h1">
-              {session.name}
+              Ya vienen los resultados
             </h1>
-            <p>{screen === "cierre" ? "Ya casi cerramos." : "Ya vienen los resultados."}</p>
+            <p>Suelta el teléfono: ahora los vemos juntos.</p>
           </section>
         );
       case "count":
