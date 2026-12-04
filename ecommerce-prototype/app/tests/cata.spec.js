@@ -176,9 +176,38 @@ test("a guest walks the three steps and can change their answers", async ({ page
   await guest.context().close();
 });
 
+test("a finished guest comes back to the done screen on another phone", async ({ page, browser }) => {
+  const { code, h } = await openCata(page, "Cata en dos teléfonos");
+  const first = await joinAs(browser, code, "Ana");
+  await h.abrirCafe(1);
+  await fillSheet(first, { words: ["miel"] });
+  await expect(first.getByText("Guardado")).toBeVisible();
+  const key = `guates.cata.${code}`;
+  const { token } = await first.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
+  await first.context().close();
+
+  // Same guest, no local draft: only the server knows the answers.
+  const second = await newPhone(browser);
+  await second.addInitScript(([k, t]) => {
+    if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify({ token: t, drafts: {} }));
+  }, [key, token]);
+  await second.goto(`/cata/${code}`);
+  const question = (name) => second.getByRole("heading", { name, exact: true });
+  await expect(question("Listo.")).toBeVisible();
+
+  await second.getByRole("button", { name: "Cambiar mis respuestas" }).click();
+  await expect(question("¿A qué te huele y a qué te sabe?")).toBeVisible();
+  await expect(second.getByRole("button", { name: "miel" })).toHaveAttribute("aria-pressed", "true");
+  // Later polls keep the guest where they chose to be.
+  await second.waitForTimeout(3000);
+  await expect(question("¿A qué te huele y a qué te sabe?")).toBeVisible();
+  await second.context().close();
+});
+
 test("twenty-four long words still leave the action reachable", async ({ page, browser }) => {
   await login(page);
   const words = Array.from({ length: 24 }, (_, i) => `fruta roja muy madura ${String(i + 1).padStart(2, "0")}`);
+  for (const word of words) expect(word).toHaveLength(24);
   const created = await (await page.request.post("/api/equipo/catas", { data: { name: "Cata de palabras largas" } })).json();
   const saved = await page.request.put(`/api/equipo/catas/${created.id}`, {
     data: { name: "Cata de palabras largas", date: null, place: null, words, coffees: [ELEGANTE] },

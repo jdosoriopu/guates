@@ -17,15 +17,32 @@ const STATUS = { saving: "Guardando…", saved: "Guardado" };
 export const Sheet = forwardRef(function Sheet({ position, total, words, answers, status, message, onChange }, headingRef) {
   const [step, setStep] = useState(() => firstStep(answers));
   const arrived = useRef(false);
+  const touched = useRef(false);
+  const restored = useRef(false);
 
-  // Guest.jsx focuses the heading when the screen changes; inside the sheet each step change does it here.
+  // A new phone adopts the server's answers after mounting; until the guest acts, the sheet follows them.
+  if (!touched.current && step !== "done" && answers.done) {
+    restored.current = true;
+    setStep("done");
+  }
+
+  // Guest.jsx focuses the heading when the screen changes; inside the sheet each step change made by the guest does it here.
   useEffect(() => {
-    if (arrived.current) headingRef?.current?.focus();
+    if (arrived.current && !restored.current) headingRef?.current?.focus();
     arrived.current = true;
+    restored.current = false;
   }, [step, headingRef]);
 
+  const go = (next) => {
+    touched.current = true;
+    setStep(next);
+  };
+  const change = (patch) => {
+    touched.current = true;
+    onChange(patch);
+  };
   const toggle = (word) =>
-    onChange({ words: answers.words.includes(word) ? answers.words.filter((w) => w !== word) : [...answers.words, word] });
+    change({ words: answers.words.includes(word) ? answers.words.filter((w) => w !== word) : [...answers.words, word] });
 
   const done = step === "done";
   const look = done ? DONE : STEPS[step];
@@ -48,10 +65,10 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
         </div>
       </>
     ),
-    feel: SCALES.map((s) => <Scale key={s.key} {...s} value={answers[s.key]} onChange={(v) => onChange({ [s.key]: v })} />),
+    feel: SCALES.map((s) => <Scale key={s.key} {...s} value={answers[s.key]} onChange={(v) => change({ [s.key]: v })} />),
     liking: (
       <>
-        <Scale label={QUESTIONS.liking} labelHidden low="poco" high="mucho" value={answers.liking} onChange={(v) => onChange({ liking: v })} />
+        <Scale label={QUESTIONS.liking} labelHidden low="poco" high="mucho" value={answers.liking} onChange={(v) => change({ liking: v })} />
         <label htmlFor="q-text" className="cata-scale-label">
           Tus palabras (opcional)
         </label>
@@ -62,7 +79,7 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
           maxLength={280}
           placeholder="Me recordó a…"
           value={answers.text}
-          onChange={(e) => onChange({ text: e.target.value })}
+          onChange={(e) => change({ text: e.target.value })}
         />
       </>
     ),
@@ -104,18 +121,18 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
         </p>
         <div className="cata-step-buttons">
           {done ? (
-            <button type="button" className="cata-btn cata-btn--secondary" onClick={() => setStep(0)}>
+            <button type="button" className="cata-btn cata-btn--secondary" onClick={() => go(0)}>
               Cambiar mis respuestas
             </button>
           ) : (
             <>
               {step > 0 && (
-                <button type="button" className="cata-btn cata-btn--secondary" onClick={() => setStep(step - 1)}>
+                <button type="button" className="cata-btn cata-btn--secondary" onClick={() => go(step - 1)}>
                   Atrás
                 </button>
               )}
               {step < STEPS.length - 1 ? (
-                <button type="button" className="cata-btn cata-btn--primary" onClick={() => setStep(step + 1)}>
+                <button type="button" className="cata-btn cata-btn--primary" onClick={() => go(step + 1)}>
                   {look.next}
                 </button>
               ) : (
@@ -124,8 +141,8 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
                   className="cata-btn cata-btn--primary"
                   disabled={!hasContent(answers)}
                   onClick={() => {
-                    onChange({ done: true });
-                    setStep("done");
+                    change({ done: true });
+                    go("done");
                   }}
                 >
                   {look.next}

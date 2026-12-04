@@ -126,7 +126,6 @@
   opacity: 0.5;
   -webkit-mask: url("../../../../guates-design-system/assets/Ornaments/grano-tostion.svg") center / contain no-repeat;
   mask: url("../../../../guates-design-system/assets/Ornaments/grano-tostion.svg") center / contain no-repeat;
-  transition: opacity 120ms ease;
 }
 .cata-bean.is-on::after {
   opacity: 1;
