@@ -18,7 +18,14 @@ export function Cup({ ids, size = 64 }) {
       {wedges.length === 1 && <circle cx={C} cy={C} r={R} fill={wedges[0].color} />}
       {wedges.length > 1 &&
         wedges.map((w) => (
-          <path key={w.id} d={`M${C} ${C}L${point(w.from)}A${R} ${R} 0 ${w.to - w.from > 0.5 ? 1 : 0} 1 ${point(w.to)}Z`} fill={w.color} />
+          <path
+            key={w.id}
+            d={`M${C} ${C}L${point(w.from)}A${R} ${R} 0 ${w.to - w.from > 0.5 ? 1 : 0} 1 ${point(w.to)}Z`}
+            fill={w.color}
+            stroke="var(--cafe-de-origen)"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
         ))}
       <circle cx={C} cy={C} r={R} fill="none" stroke="var(--cafe-de-origen)" strokeWidth="3" />
     </svg>

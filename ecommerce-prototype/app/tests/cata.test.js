@@ -1,3 +1,4 @@
+import React from "react";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
@@ -1304,4 +1305,27 @@ test("the room said: the four most picked precise entries across families", () =
   assert.deepEqual(saidWords({ families: [], surprises: [] }), []);
   const withGeneral = { families: [{ id: "floral", count: 5, words: [{ id: "floral", count: 5 }, { id: "floral/te-negro", count: 1 }] }], surprises: [] };
   assert.deepEqual(saidWords(withGeneral), [{ id: "floral/te-negro", count: 1 }]);
+});
+
+test("each wedge of the cup is outlined in café de origen under the thicker rim", async () => {
+  const { createServer } = await import("vite");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const server = await createServer({ configFile: false, root: new URL("..", import.meta.url).pathname, logLevel: "silent", server: { middlewareMode: true, hmr: false }, appType: "custom" });
+  try {
+    const { Cup } = await server.ssrLoadModule("/src/cata/Cup.jsx");
+    const two = renderToStaticMarkup(React.createElement(Cup, { ids: ["dulce", "afrutado/bayas/mora"] }));
+    const wedges = two.match(/<path [^>]*>/g);
+    assert.equal(wedges.length, 2);
+    for (const w of wedges) {
+      assert.match(w, /stroke="var\(--cafe-de-origen\)"/);
+      const width = Number(w.match(/stroke-width="([\d.]+)"/)[1]);
+      assert.ok(width > 0 && width < 3);
+    }
+    assert.match(two, /<circle [^>]*fill="none" stroke="var\(--cafe-de-origen\)" stroke-width="3"/);
+    const one = renderToStaticMarkup(React.createElement(Cup, { ids: ["dulce"] }));
+    assert.equal(one.match(/<path /g), null);
+    assert.equal(one.match(/stroke=/g).length, 1);
+  } finally {
+    await server.close();
+  }
 });
