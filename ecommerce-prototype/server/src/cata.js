@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { CatalogUnavailable } from "./catalog.js";
 import { ENTRIES, MAX_PICKS } from "./cata-wheel.js";
 import { wheelWords, wheelNight } from "./cata-wheel-counts.js";
+import { STAGES, nextStage } from "./cata-stages.js";
 
 export const DEFAULT_WORDS = ["chocolate", "panela", "caramelo", "miel", "frutos rojos", "frutas tropicales", "cítricos", "flores", "nueces", "vainilla", "especias", "pan tostado", "hierbas frescas", "vino"];
 export const CONTENT_KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
@@ -31,6 +32,7 @@ const alreadyFinished = () => new CataError(409, "finished", "Esta cata ya termi
 const locked = () => new CataError(409, "locked", "Este café ya se cerró.");
 const notOpen = () => new CataError(409, "not_open", "Este café todavía no está abierto.");
 const outOfOrder = () => new CataError(409, "out_of_order", "Primero revela el café anterior.");
+const wrongFormat = () => new CataError(409, "wrong_format", "Esta cata no funciona así.");
 const invalidAnswers = () => new CataError(422, "invalid_answers", "Revisa tus respuestas.");
 const unknownGuest = () => new CataError(401, "unknown_guest", "Ya no estás en esta cata.");
 const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
@@ -209,15 +211,15 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
   }
 
   // A wheel session keeps an empty words list; the wheel itself is its vocabulary.
-  function insertSession({ name, date, place, vocabulary }) {
+  function insertSession({ name, date, place, vocabulary, format }) {
     const words = vocabulary === "lista" ? DEFAULT_WORDS : [];
     const at = stamp();
     const roomKey = randomBytes(24).toString("base64url");
     for (let attempt = 0; ; attempt++) {
       try {
         const { lastInsertRowid } = db
-          .prepare("INSERT INTO cata_sessions (code, room_key, name, date_text, place_text, status, vocabulary, words, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'borrador', ?, ?, 1, ?, ?)")
-          .run(newCode(), roomKey, name, date, place, vocabulary, JSON.stringify(words), at, at);
+          .prepare("INSERT INTO cata_sessions (code, room_key, name, date_text, place_text, status, vocabulary, format, words, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'borrador', ?, ?, ?, 1, ?, ?)")
+          .run(newCode(), roomKey, name, date, place, vocabulary, format, JSON.stringify(words), at, at);
         return Number(lastInsertRowid);
       } catch (err) {
         const collision = /UNIQUE constraint failed: cata_sessions\.code/.test(err.message);
@@ -274,6 +276,8 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       code: s.code,
       roomKey: s.room_key,
       vocabulary: s.vocabulary,
+      format: s.format,
+      stage: s.stage,
       words,
       version: s.version,
       current,
@@ -298,11 +302,13 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
   }
 
   function create(body) {
+    const vocabulary = legacyVocabulary && body?.vocabulary === "lista" ? "lista" : "rueda";
     const id = insertSession({
       name: sessionName(body?.name),
       date: optionalText(body?.date, MAX.date, `La fecha puede tener hasta ${MAX.date} caracteres.`),
       place: optionalText(body?.place, MAX.place, `El lugar puede tener hasta ${MAX.place} caracteres.`),
-      vocabulary: legacyVocabulary && body?.vocabulary === "lista" ? "lista" : "rueda",
+      vocabulary,
+      format: vocabulary === "lista" || (legacyVocabulary && body?.format === "cafes") ? "cafes" : "momentos",
     });
     return detail(id);
   }
@@ -377,6 +383,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
         date: s.date_text,
         place: s.place_text,
         vocabulary: "rueda",
+        format: "momentos",
       });
       for (const c of coffeeRows(s.id)) {
         insertCoffee(newId, c.position, { source: c.source, categoryKey: c.category_key, contentKey: c.content_key, variantId: c.variant_id, name: c.name, process: c.process, guatesNotes: c.guates_notes });
@@ -455,7 +462,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     );
     const state = {
       version: s.version,
-      session: { name: s.name, status: s.status, total: coffees.length, vocabulary: s.vocabulary, words },
+      session: { name: s.name, status: s.status, total: coffees.length, vocabulary: s.vocabulary, words, format: s.format, stage: s.stage },
       current: currentPosition(coffees),
       coffees: coffees.map((c) =>
         coffeeView(c, { finished: s.status === "terminada", answers: own.get(c.id) ?? null, reveal: (rc) => group(rc, words, s.vocabulary) }),
@@ -483,7 +490,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     const view = coffee && coffeeView(coffee, { finished: s.status === "terminada", reveal: (rc) => group(rc, words, s.vocabulary) });
     const state = {
       version: s.version,
-      session: { name: s.name, status: s.status, total: coffees.length, code: s.code },
+      session: { name: s.name, status: s.status, total: coffees.length, code: s.code, format: s.format, stage: s.stage },
       guests: db.prepare("SELECT count(*) AS n FROM cata_guests WHERE session_id = ?").get(s.id).n,
       current: coffee
         ? { position, state: coffee.state, done: db.prepare("SELECT count(*) AS n FROM cata_answers WHERE coffee_id = ? AND done = 1").get(coffee.id).n }
@@ -507,15 +514,32 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
   function openCoffee(id, position) {
     const s = sessionRow(id);
     tx(() => {
-      const { status } = sessionRow(s.id);
+      const { status, format } = sessionRow(s.id);
       if (status === "borrador") throw notStarted();
       if (status === "terminada") throw alreadyFinished();
+      if (format === "momentos") throw wrongFormat();
       const coffee = coffeeAt(s.id, position);
       if (coffee.state === "abierto") return;
       if (coffee.state === "recuento" || coffee.state === "revelado") throw locked();
       const blocked = coffeeRows(s.id).some((c) => c.state === "abierto" || c.state === "recuento" || (c.position < coffee.position && c.state !== "revelado"));
       if (blocked) throw outOfOrder();
       db.prepare("UPDATE cata_coffees SET state = 'abierto', opened_at = ? WHERE id = ?").run(stamp(), coffee.id);
+      bump(s.id);
+    });
+    return detail(s.id);
+  }
+
+  function enterStage(id, stage) {
+    const s = sessionRow(id);
+    if (!STAGES.includes(stage)) throw notFound();
+    tx(() => {
+      const current = sessionRow(s.id);
+      if (current.status === "borrador") throw notStarted();
+      if (current.status === "terminada") throw alreadyFinished();
+      if (current.format === "cafes") throw wrongFormat();
+      if (stage === current.stage) return;
+      if (stage !== nextStage(current.stage)) throw new CataError(409, "out_of_order", "Esa etapa no es la que sigue.");
+      db.prepare("UPDATE cata_sessions SET stage = ? WHERE id = ?").run(stage, s.id);
       bump(s.id);
     });
     return detail(s.id);
@@ -625,5 +649,5 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     };
   }
 
-  return { list, create, detail, update, duplicate, remove, options, open, join, guestState, roomState, removeGuest, openCoffee, count, reveal, finish, saveAnswers, guestId };
+  return { list, create, detail, update, duplicate, remove, options, open, join, guestState, roomState, removeGuest, openCoffee, enterStage, count, reveal, finish, saveAnswers, guestId };
 }

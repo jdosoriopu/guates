@@ -171,6 +171,8 @@ const MIGRATIONS = [
   `CREATE INDEX cata_answers_coffee ON cata_answers(coffee_id);`,
   `ALTER TABLE cata_coffees ADD COLUMN counted_at TEXT;`,
   `ALTER TABLE cata_sessions ADD COLUMN vocabulary TEXT NOT NULL DEFAULT 'lista';`,
+  `ALTER TABLE cata_sessions ADD COLUMN format TEXT NOT NULL DEFAULT 'cafes';
+  ALTER TABLE cata_sessions ADD COLUMN stage TEXT;`,
 ];
 
 // Seeds run only on empty tables so owner edits are never overwritten.

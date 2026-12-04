@@ -84,7 +84,7 @@ test("an unrevealed coffee has no identity", async () => {
   const res = await e.state(token);
   assert.equal(res.statusCode, 200);
   const body = res.json();
-  assert.deepEqual(body.session, { name: "Cata de diciembre", status: "abierta", total: 2, vocabulary: "lista", words: WORDS });
+  assert.deepEqual(body.session, { name: "Cata de diciembre", status: "abierta", total: 2, vocabulary: "lista", words: WORDS, format: "cafes", stage: null });
   assert.equal(body.current, null);
   assert.equal(body.coffees.length, 2);
   for (const [i, coffee] of body.coffees.entries()) {

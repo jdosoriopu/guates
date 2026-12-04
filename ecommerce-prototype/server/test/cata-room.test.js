@@ -44,7 +44,7 @@ test("the room screen needs its key", async () => {
 
   const ok = await room(e);
   assert.equal(ok.statusCode, 200);
-  assert.deepEqual(ok.json().session, { name: "Cata de diciembre", status: "abierta", total: 2, code: e.code });
+  assert.deepEqual(ok.json().session, { name: "Cata de diciembre", status: "abierta", total: 2, code: e.code, format: "cafes", stage: null });
   assert.equal(ok.json().current, null);
   assert.equal((await room(e, { v: ok.json().version })).statusCode, 204);
 });
