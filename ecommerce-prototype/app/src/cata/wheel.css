@@ -1,0 +1,21 @@
+/* The flavour wheel's pieces: an entry filled with its own colour, and the cup that holds a guest's picks. */
+.cata-flavour {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1.5px solid var(--cafe-de-origen);
+  border-radius: var(--radius-pill);
+  font: 500 16px/20px Roboto, sans-serif;
+  list-style: none;
+}
+button.cata-flavour {
+  min-height: 44px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+.cata-cup {
+  display: block;
+  flex: none;
+}

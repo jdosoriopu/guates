@@ -18,6 +18,7 @@ import { qrModules } from "../src/cata/qr.js";
 import { STEPS, DONE, firstStep } from "../src/cata/sheet-steps.js";
 import { runBeats, shownBeat, watchReducedMotion } from "../src/cata/motion.js";
 import { nightLines } from "../src/cata/night.js";
+import { entryOf, labelOf, fillOf, known, cupWedges, cupText, familyBars, saidWords } from "../src/cata/wheel-logic.js";
 
 const KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
 const ILLUSTRATIONS = readdirSync(new URL("../../../guates-design-system/assets/Illustrations/", import.meta.url))
@@ -1223,4 +1224,84 @@ test("the first answer asked for after the tab was hidden is marked as missed, a
   await env.expire();
   assert.deepEqual(seen, [false, false, true, false], "a failed first try passes the mark on to the next answer");
   poller.stop();
+});
+
+test("a wheel entry gives its name in lower case and its colour with the ink that reads on it", () => {
+  assert.equal(entryOf("afrutado/bayas/mora").name, "Mora");
+  assert.equal(entryOf("no/existe"), null);
+  assert.equal(labelOf("dulce/azucar-morena/miel"), "miel");
+  assert.equal(labelOf("nueces-y-cacao"), "nueces y cacao");
+  assert.equal(labelOf("no/existe"), null);
+  assert.deepEqual(fillOf("afrutado/bayas/mora"), { background: "#0a0919", color: "#ffffff" });
+  assert.deepEqual(fillOf("acido-y-fermentado"), { background: "#f4cd00", color: "#000000" });
+});
+
+test("an unknown id is skipped, not drawn", () => {
+  assert.equal(fillOf("no/existe"), null);
+  assert.deepEqual(known(["afrutado", "no/existe"]), ["afrutado"]);
+  assert.deepEqual(cupWedges(["no/existe"]), []);
+  assert.equal(cupText(["no/existe"]), "Tu taza, vacía");
+});
+
+test("the cup has one equal wedge per most precise pick, in wheel order", () => {
+  const w = cupWedges(["dulce", "afrutado", "afrutado/bayas/mora"]);
+  assert.deepEqual(w.map((x) => [x.id, x.from, x.to]), [["afrutado/bayas/mora", 0, 0.5], ["dulce", 0.5, 1]]);
+  assert.equal(w[0].color, "#0a0919");
+  assert.deepEqual(cupWedges(["floral"]).map((x) => [x.from, x.to]), [[0, 1]]);
+  assert.equal(cupText(["dulce", "afrutado/bayas/mora"]), "Tu taza: mora, dulce");
+  assert.equal(cupText(["dulce/azucar-morena/miel", "afrutado/bayas/mora"]), "Tu taza: mora, miel");
+  assert.equal(cupText([]), "Tu taza, vacía");
+});
+
+test("the room's bars keep a surprise out of sight but its family in", () => {
+  const group = { families: [{ id: "otros", count: 1, words: [{ id: "otros/quimico/zorrillo", count: 1 }] }], surprises: ["otros/quimico/zorrillo"] };
+  assert.deepEqual(familyBars(group, { hideSurprises: true }).shown, [{ id: "otros", count: 1, words: [] }]);
+  assert.deepEqual(familyBars(group).shown[0].words, [{ id: "otros/quimico/zorrillo", count: 1 }]);
+  assert.deepEqual(group.families[0].words, [{ id: "otros/quimico/zorrillo", count: 1 }]);
+});
+
+test("a hidden surprise frees its place for the next word", () => {
+  const group = {
+    families: [{ id: "otros", count: 3, words: [{ id: "otros/quimico", count: 2 }, { id: "otros/quimico/zorrillo", count: 1 }, { id: "otros/quimico/goma", count: 1 }] }],
+    surprises: ["otros/quimico/zorrillo"],
+  };
+  assert.deepEqual(familyBars(group, { hideSurprises: true }).shown[0].words, [{ id: "otros/quimico", count: 2 }, { id: "otros/quimico/goma", count: 1 }]);
+});
+
+test("more than six families are counted, and two words stand beside each", () => {
+  const ids = ["afrutado", "floral", "dulce", "nueces-y-cacao", "especias", "tostado", "verde-y-vegetal"];
+  const families = ids.map((id, i) => ({ id, count: 7 - i, words: [] }));
+  families[0].words = [{ id: "afrutado/bayas/mora", count: 3 }, { id: "afrutado/bayas/fresa", count: 2 }, { id: "afrutado/citricos", count: 1 }];
+  const bars = familyBars({ families, surprises: [] });
+  assert.equal(bars.shown.length, 6);
+  assert.equal(bars.more, 1);
+  assert.deepEqual(bars.shown.map((f) => f.id), ids.slice(0, 6));
+  assert.deepEqual(bars.shown[0].words, [{ id: "afrutado/bayas/mora", count: 3 }, { id: "afrutado/bayas/fresa", count: 2 }]);
+  assert.deepEqual(familyBars({ families, surprises: [] }, { limit: 3, words: 1 }).more, 4);
+  assert.equal(familyBars({ families, surprises: [] }, { limit: 3, words: 1 }).shown[0].words.length, 1);
+  assert.deepEqual(familyBars({ families: families.slice(0, 2), surprises: [] }).more, 0);
+  assert.deepEqual(familyBars({ families: [], surprises: [] }), { shown: [], more: 0 });
+});
+
+test("the room said: the four most picked precise entries across families", () => {
+  const group = {
+    families: [
+      { id: "afrutado", count: 4, words: [{ id: "afrutado/bayas/mora", count: 2 }, { id: "afrutado/citricos", count: 1 }] },
+      { id: "dulce", count: 3, words: [{ id: "dulce/azucar-morena/miel", count: 3 }, { id: "dulce/vainilla", count: 1 }] },
+      { id: "floral", count: 2, words: [{ id: "floral/flores/jazmin", count: 1 }] },
+    ],
+    surprises: [],
+  };
+  assert.deepEqual(saidWords(group), [
+    { id: "dulce/azucar-morena/miel", count: 3 },
+    { id: "afrutado/bayas/mora", count: 2 },
+    { id: "afrutado/citricos", count: 1 },
+    { id: "floral/flores/jazmin", count: 1 },
+  ]);
+  assert.deepEqual(saidWords(group, 2).map((w) => w.id), ["dulce/azucar-morena/miel", "afrutado/bayas/mora"]);
+  const ids = saidWords(group, 10).map((w) => w.id);
+  assert.ok(!ids.some((id) => ["afrutado", "dulce", "floral"].includes(id)));
+  assert.deepEqual(saidWords({ families: [], surprises: [] }), []);
+  const withGeneral = { families: [{ id: "floral", count: 5, words: [{ id: "floral", count: 5 }, { id: "floral/te-negro", count: 1 }] }], surprises: [] };
+  assert.deepEqual(saidWords(withGeneral), [{ id: "floral/te-negro", count: 1 }]);
 });
