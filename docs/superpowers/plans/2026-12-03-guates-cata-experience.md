@@ -20,7 +20,7 @@
 - Privacy rule: the room and other guests only ever get aggregates and words. No guest name on the room screen.
 - No guest is scored, ranked or told they were right or wrong, in copy or data. Aggregates about coffees (the average liking, the room's favourite coffee, the word of the night) are intended by the spec.
 - A tap is never blocked by an animation. Answers save on every change, as today.
-- Motion: position, scale, opacity and clipping of flat colour only; at most about 1 s per movement; nothing loops. With `prefers-reduced-motion: reduce`, every state shows its final frame at once, in CSS and in JavaScript timers.
+- Motion: position, scale, a small tilt, opacity and clipping of flat colour only; at most about 1 s per movement; nothing loops. With `prefers-reduced-motion: reduce`, every state shows its final frame at once, in CSS and in JavaScript timers.
 - Design system (`AGENTS.md`): colours only from tokens, text only on approved pairs (`Guates.textPairs`; where a colour named here is not an approved pair, take the nearest approved one), Roboto Slab titles, Roboto text, Caveat Brush only for short handwritten lines, no shadows, gradients or emoji, visible focus, logo only from the SVG master.
 - Copy in Colombian Spanish, *tú*, sentence case. Strings in this plan are exact.
 - Staged motion (Tasks 5 to 8) merges only after Task 5's brand-book change is in the artifact and the repo.
@@ -264,7 +264,7 @@ Static layout and behaviour; slides and pops arrive with Task 6's motion file bu
 
 - [ ] **Step 1: Draft the brand-book wording and show it to Juan before publishing.** Proposed replacement for the line "Motion is small and quick (colour changes around 120 ms); respect reduced-motion settings.":
 
-  > Motion in controls is small and quick (colour changes around 120 ms). Staged moments, such as a step change, an arrival or a reveal, may take up to about a second per movement, one thing moving at a time, using only position, scale, opacity and clipping of flat colour. Nothing loops. With reduced-motion settings every state appears in its final frame.
+  > Motion in controls is small and quick (colour changes around 120 ms). Staged moments, such as a step change, an arrival or a reveal, may take up to about a second per movement, one thing moving at a time, using only position, scale, a small tilt, opacity and clipping of flat colour. Nothing loops. With reduced-motion settings every state appears in its final frame.
 
   After Juan agrees, change the artifact (`read_artifact`, then `edit_version`), then make the same edit in `guates-design-system/README.md`. Do not edit the README first.
 
