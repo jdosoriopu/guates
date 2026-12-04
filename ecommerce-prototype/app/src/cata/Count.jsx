@@ -4,11 +4,11 @@ import { GroupPicture } from "./GroupPicture.jsx";
 import { Own } from "./RevealCard.jsx";
 import { beatClass, useBeats } from "./motion.js";
 
-export const Count = forwardRef(function Count({ position, group, own }, headingRef) {
+export const Count = forwardRef(function Count({ group, own }, headingRef) {
   const yours = own ? onlyYours(own, group) : [];
   const reached = useBeats(3, { play: true, gap: 300 });
   return (
-    <section className="cata-count" data-position={position}>
+    <section className="cata-count">
       <h1 ref={headingRef} tabIndex={-1} className="cata-h1">
         Esto encontró la sala
       </h1>

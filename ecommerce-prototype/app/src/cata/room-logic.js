@@ -31,6 +31,9 @@ export const peopleInside = (n) => `${n} ${n === 1 ? "persona" : "personas"} den
 
 export const readyCount = (done, of) => `${done} de ${of} listos`;
 
+// For a coffee the guests only wrote about in their own words, which stay on their phones.
+export const answeredBy = (n) => `${n} ${n === 1 ? "persona anotó" : "personas anotaron"} este café.`;
+
 // A key in the address wins; without one, this tab's last key for the same code lets a reload keep working.
 export function roomKey({ storage, code, fromUrl }) {
   const slot = `guates-cata-room:${code}`;

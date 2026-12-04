@@ -13,7 +13,7 @@ import { createPoller } from "../src/cata/poller.js";
 import { ApiError, cataApi } from "../src/cata/api.js";
 import { coffeeLocked, coffeeOpen, guestScreen, onlyYours, ownNote, reconcile, leaveCata, nameStore, sharedWith } from "../src/cata/guest-logic.js";
 import { createSaveQueue } from "../src/cata/save-queue.js";
-import { barsFor, beansFor, echoedInNotes, finaleParts, roomKeyOf, roomScreen, roomKey, peopleInside, readyCount, sawTheChange } from "../src/cata/room-logic.js";
+import { answeredBy, barsFor, beansFor, echoedInNotes, finaleParts, roomKeyOf, roomScreen, roomKey, peopleInside, readyCount, sawTheChange } from "../src/cata/room-logic.js";
 import { qrModules } from "../src/cata/qr.js";
 import { STEPS, DONE, firstStep } from "../src/cata/sheet-steps.js";
 import { runBeats, shownBeat, watchReducedMotion } from "../src/cata/motion.js";
@@ -996,6 +996,11 @@ test("the room screen picks its view from the room state", () => {
   assert.equal(roomScreen(roomState({ current: { position: 1, state: "abierto", done: 0 } })), "tasting");
   assert.equal(roomScreen(roomState({ current: { position: 1, state: "revelado", done: 0 }, reveal: { position: 1 } })), "reveal");
   assert.equal(roomScreen(roomState({ session: { status: "terminada" }, current: { position: 2, state: "revelado" }, reveal: { position: 2 } })), "over");
+});
+
+test("a coffee answered only in the guests' own words still says how many answered", () => {
+  assert.equal(answeredBy(1), "1 persona anotó este café.");
+  assert.equal(answeredBy(4), "4 personas anotaron este café.");
 });
 
 test("the room counts read in Spanish", () => {

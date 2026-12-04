@@ -3,7 +3,7 @@ import { Beans } from "./Beans.jsx";
 import { SCALES } from "./GroupPicture.jsx";
 import { decimal } from "./guest-logic.js";
 import { beatClass, useBeats } from "./motion.js";
-import { barsFor, beansFor } from "./room-logic.js";
+import { answeredBy, barsFor, beansFor } from "./room-logic.js";
 
 const FEEL = [...SCALES, ["liking", "Gustó"]];
 
@@ -13,7 +13,8 @@ export function RoomCount({ position, group, play }) {
   const feel = FEEL.filter(([k]) => group[k] != null);
   const nobody = group.people === 0;
   const count = nobody ? 0 : shown.length + (surprise ? 1 : 0) + (feel.length > 0 ? 1 : 0);
-  const reached = useBeats(count, { play, gap: 650 });
+  // A bar fills in --cata-stage (900 ms); the next beat starts after it, so a full count runs about 8 s.
+  const reached = useBeats(count, { play, gap: 1100 });
   // A screen that did not see the change happen shows the picture as it stands, with no entrance at all.
   const beat = (n) => (play ? beatClass(n, reached) : "");
   // The bars are listed most chosen first but arrive least chosen first.
@@ -25,6 +26,7 @@ export function RoomCount({ position, group, play }) {
         <p className="cata-room-session">Café {position}</p>
         <h1 className="cata-room-title">Lo que encontró la sala</h1>
         {nobody && <p className="cata-room-lead">Nadie alcanzó a anotar este café.</p>}
+        {!nobody && count === 0 && <p className="cata-room-lead">{answeredBy(group.people)}</p>}
         {shown.length > 0 && (
           <ul className="cata-room-bars" aria-label="Palabras de la sala">
             {shown.map(({ word, count: n }, i) => (

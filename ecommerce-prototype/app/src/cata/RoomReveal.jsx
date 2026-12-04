@@ -9,7 +9,8 @@ export function RoomReveal({ position, identity, group, play }) {
   const headingId = useId();
   const notesId = useId();
   const saidId = useId();
-  const reached = useBeats(4, { play, gap: 700 });
+  // Each beat waits for the one before to finish moving: the flood and the animal take --cata-stage (900 ms).
+  const reached = useBeats(4, { play, gap: 900 });
   const beat = (n) => (play ? beatClass(n, reached) : "");
   const { look, name, detail } = revealText(identity);
   const said = group ? barsFor(group, 4).shown : [];
@@ -17,7 +18,7 @@ export function RoomReveal({ position, identity, group, play }) {
 
   return (
     <article
-      className={`cata-room cata-room--reveal${play ? " is-playing" : ""}`}
+      className="cata-room cata-room--reveal"
       aria-labelledby={headingId}
       style={{ "--room-tone": `var(--${look.tone})`, "--room-ink": `var(--${look.ink})` }}
     >

@@ -48,7 +48,7 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
     change({ words: answers.words.includes(word) ? answers.words.filter((w) => w !== word) : [...answers.words, word] });
 
   const done = step === "done";
-  const reached = useBeats(3, { play: done, gap: 250 });
+  const reached = useBeats(2, { play: done, gap: 250 });
   const look = done ? DONE : STEPS[step];
   const heading = (text, className = "") => (
     <h2 ref={headingRef} tabIndex={-1} className={`cata-step-question ${className}`.trim()}>
@@ -107,8 +107,8 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
           <span className={`cata-done-art ${beatClass(1, reached)}`} aria-hidden="true">
             <Illustration name="cafetera" color={DONE.accent} size={144} />
           </span>
-          {heading("Listo.", beatClass(2, reached))}
-          <div className={beatClass(3, reached)}>
+          {heading("Listo.")}
+          <div className={beatClass(2, reached)}>
             <p className="cata-hand">{DONE.hand}</p>
             <p>Puedes cambiar tus respuestas hasta que mostremos el resultado.</p>
           </div>

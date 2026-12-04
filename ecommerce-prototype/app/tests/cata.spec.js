@@ -817,9 +817,9 @@ test("one host, two guests, a late guest and the room screen", async ({ page, br
 });
 
 test("two taps: the room's answers first, then who it was", async ({ page, browser }) => {
-  const SECRETS = { 1: ["Geisha", "el_elegante", "Jazmín"], 2: ["Lote sorpresa"] };
+  const SECRETS = { 1: ["Geisha", "el_elegante", "Jazmín"], 2: ["Lote sorpresa"], 3: ["Tercer lote"] };
   await login(page);
-  const { id, code, roomKey } = await createCata(page, { name: "Cata en dos pasos", coffees: [ELEGANTE, SORPRESA] });
+  const { id, code, roomKey } = await createCata(page, { name: "Cata en dos pasos", coffees: [ELEGANTE, SORPRESA, { source: "otro", name: "Tercer lote" }] });
   await page.goto(`/equipo/catas/${id}`);
   await page.getByRole("button", { name: "Abrir la cata" }).click();
   await page.getByRole("button", { name: "Sí, abrirla" }).click();
@@ -837,7 +837,7 @@ test("two taps: the room's answers first, then who it was", async ({ page, brows
 
   await page.getByRole("button", { name: "Abrir café 1" }).click();
   const phones = [ana, beto, carla];
-  for (const phone of phones) await expect(heading(phone)).toHaveText("Café 1 de 2");
+  for (const phone of phones) await expect(heading(phone)).toHaveText("Café 1 de 3");
   // Only Ana picks miel, so it is the room's surprise.
   await ana.getByRole("button", { name: "miel" }).click();
   for (const phone of phones) await fillSheet(phone, { words: ["chocolate"] });
@@ -870,10 +870,21 @@ test("two taps: the room's answers first, then who it was", async ({ page, brows
   }
 
   await page.getByRole("button", { name: "Abrir café 2" }).click();
-  await expect(heading(room)).toHaveText("Café 2 de 2");
+  await expect(heading(room)).toHaveText("Café 2 de 3");
   await host(page, id).recuento(2);
   await expect(heading(room)).toHaveText("Lo que encontró la sala");
   await expect(room.getByText("Nadie alcanzó a anotar este café.")).toBeVisible();
+
+  // Answered only in the guests' own words: no bars, but the room still sees that someone answered.
+  await host(page, id).revelar(2);
+  await host(page, id).abrirCafe(3);
+  await expect(heading(ana)).toHaveText("Café 3 de 3");
+  await fillSheet(ana, { text: "Me supo a panela", done: false });
+  await expect(ana.getByText("Guardado")).toBeVisible();
+  await host(page, id).recuento(3);
+  await expect(room.getByText("1 persona anotó este café.")).toBeVisible();
+  await expect(room.getByText("Nadie alcanzó a anotar este café.")).toHaveCount(0);
+  await expect(room.locator("body")).not.toContainText("panela");
 
   const anaBodies = await anaLog.settle();
   const roomBodies = await roomLog.settle();
@@ -1309,4 +1320,23 @@ test("a hidden room screen never plays what it did not see, and hiding it settle
   await isWhole([room.getByText("El Elegante", { exact: true }), room.getByRole("region", { name: "Y la sala dijo" })], "missed while hidden");
 
   for (const p of [ana, room]) await p.context().close();
+});
+
+test("the done screen's heading is fully there the moment it takes the focus", async ({ page, browser }) => {
+  const { code, h } = await openCata(page, "Cata con foco");
+  const guest = await joinAs(browser, code, "Ana");
+  await guest.emulateMedia({ reducedMotion: "no-preference" });
+  await h.abrirCafe(1);
+  await fillSheet(guest, { words: ["miel"], done: false });
+  await guest.evaluate((settledSource) => {
+    const settledNow = new Function(`return (${settledSource})`)();
+    window.__focused = new Promise((resolve) =>
+      document.addEventListener("focusin", (e) => {
+        if (/^H\d$/.test(e.target.tagName)) resolve({ text: e.target.textContent, settled: settledNow(e.target) });
+      }),
+    );
+  }, SETTLED.toString());
+  await guest.getByRole("button", { name: "Listo" }).click();
+  expect(await guest.evaluate(() => window.__focused)).toEqual({ text: "Listo.", settled: true });
+  await guest.context().close();
 });
