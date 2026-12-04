@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { cataApi } from "./api.js";
 import { usePolling } from "./usePolling.js";
 import { Beans } from "./Beans.jsx";
@@ -25,6 +25,16 @@ function Address({ code }) {
   );
 }
 
+function useVisible() {
+  const [visible, setVisible] = useState(() => document.visibilityState === "visible");
+  useEffect(() => {
+    const listen = () => setVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", listen);
+    return () => document.removeEventListener("visibilitychange", listen);
+  }, []);
+  return visible;
+}
+
 export function Pantalla({ code, urlKey }) {
   const key = useMemo(() => roomKey({ storage: safeStorage(() => window.sessionStorage), code, fromUrl: urlKey }), [code, urlKey]);
 
@@ -37,13 +47,17 @@ export function Pantalla({ code, urlKey }) {
     window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + (rest ? `#${rest}` : ""));
   }, []);
 
-  const { data, error, offline } = usePolling((v, opts) => cataApi.room(code, key, v, opts));
+  const { data, missed, error, offline } = usePolling((v, opts) => cataApi.room(code, key, v, opts));
+  const visible = useVisible();
 
   // Remembers the key before the current one, so a view keeps playing through later polls of the same state.
-  const keys = useRef({ previous: null, current: null });
+  // A view is settled for good when it arrived with the first answer after the tab was hidden, or when the tab is
+  // hidden while it shows: either way nobody saw it play, so it stays on its final frame.
+  const keys = useRef({ previous: null, current: null, settled: false });
   const shownKey = data ? roomKeyOf(data) : null;
-  if (shownKey !== null && shownKey !== keys.current.current) keys.current = { previous: keys.current.current, current: shownKey };
-  const play = sawTheChange(keys.current.previous, keys.current.current);
+  if (shownKey !== null && shownKey !== keys.current.current) keys.current = { previous: keys.current.current, current: shownKey, settled: missed };
+  if (!visible) keys.current.settled = true;
+  const play = !keys.current.settled && sawTheChange(keys.current.previous, keys.current.current);
 
   // The poller only reports the errors that stop it (404 and 401), and none of them can recover.
   if (error) return <h1 className="cata-h1">No encontramos esta cata.</h1>;

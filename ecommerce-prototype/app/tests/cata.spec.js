@@ -1258,3 +1258,55 @@ for (const ties of [3, 12]) {
     await room.context().close();
   });
 }
+
+// The test decides whether the room's tab is hidden: the page reads document.visibilityState and hears visibilitychange.
+async function hideableScreen(browser) {
+  const room = await newScreen(browser);
+  await room.emulateMedia({ reducedMotion: "no-preference" });
+  await room.addInitScript(() => {
+    Object.defineProperty(Document.prototype, "visibilityState", { configurable: true, get: () => (window.__hidden ? "hidden" : "visible") });
+    Object.defineProperty(Document.prototype, "hidden", { configurable: true, get: () => Boolean(window.__hidden) });
+  });
+  return room;
+}
+const setHidden = (page, hidden) =>
+  page.evaluate((hidden) => {
+    window.__hidden = hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+
+test("a hidden room screen never plays what it did not see, and hiding it settles what was playing", async ({ page, browser }) => {
+  const { code, roomKey, h } = await openCata(page, "Cata en otra pestaña");
+  const ana = await joinAs(browser, code, "Ana");
+  const room = await hideableScreen(browser);
+  await room.goto(`/cata/${code}/pantalla#k=${encodeURIComponent(roomKey)}`);
+  await h.abrirCafe(1);
+  await fillSheet(ana, { words: ["chocolate", "miel"], scales: { Dulzor: 4, Acidez: 2, Cuerpo: 3 }, liking: 4 });
+  await expect(room.getByText("1 de 1 listos")).toBeVisible();
+  const lastOfCount = room.getByRole("term").filter({ hasText: "Gustó" });
+  const isWhole = async (parts, why) => {
+    for (const part of parts) await expect.poll(() => settled(part), { message: why, timeout: 300 }).toBe(true);
+    expect(await longAnimations(room), why).toBe(0);
+  };
+
+  // Hidden partway through the count: what was still to come is there at once, and showing the tab again does not replay it.
+  await h.recuento(1);
+  await expect(heading(room)).toHaveText("Lo que encontró la sala");
+  expect(await settled(lastOfCount), "seen live, the count plays").toBe(false);
+  await setHidden(room, true);
+  await isWhole([lastOfCount], "hidden mid-sequence");
+  await setHidden(room, false);
+  await room.waitForTimeout(300);
+  await isWhole([lastOfCount], "shown again");
+
+  // The reveal happens while the tab is hidden: on return the screen shows it whole, without playing it.
+  await setHidden(room, true);
+  await h.revelar(1);
+  await room.waitForTimeout(2500);
+  await expect(heading(room)).toHaveText("Lo que encontró la sala");
+  await setHidden(room, false);
+  await expect(heading(room)).toHaveText("Café 1 era…");
+  await isWhole([room.getByText("El Elegante", { exact: true }), room.getByRole("region", { name: "Y la sala dijo" })], "missed while hidden");
+
+  for (const p of [ana, room]) await p.context().close();
+});

@@ -1168,3 +1168,27 @@ test("the night's lines name two variants of one brand apart, and leave out what
   assert.deepEqual(nightLines({ favourite: [], word: null, surprises: [] }), []);
   assert.deepEqual(nightLines(undefined), []);
 });
+
+test("the first answer asked for after the tab was hidden is marked as missed, and only that one", async () => {
+  const env = fakeEnv();
+  const seen = [];
+  let version = 0;
+  let fail = false;
+  const fetcher = async () => {
+    if (fail) throw new ApiError(0, "network", "sin red");
+    return { version: ++version };
+  };
+  const poller = createPoller({ fetcher, intervalMs: 2000, onData: (next, meta) => seen.push(meta.missed), onFatal() {}, ...env });
+  poller.start();
+  await flush();
+  await env.expire();
+  env.setVisibility("hidden");
+  fail = true;
+  env.setVisibility("visible");
+  await flush();
+  fail = false;
+  await env.expire();
+  await env.expire();
+  assert.deepEqual(seen, [false, false, true, false], "a failed first try passes the mark on to the next answer");
+  poller.stop();
+});
