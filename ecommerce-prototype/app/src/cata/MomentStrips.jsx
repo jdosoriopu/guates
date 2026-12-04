@@ -30,11 +30,9 @@ export function MomentStrips({ moments, hidden = [], size = "phone", beat }) {
               {segments.length === 0 && <span className="cata-strip-empty">{NOBODY}</span>}
               {segments.map((s) => (
                 <span key={s.id} className="cata-strip-seg" style={{ ...fillOf(s.id), flexGrow: s.share }}>
-                  <span className="cata-strip-text">
-                    <span className="cata-strip-family">{entryOf(s.id).name} </span>
-                    <span className="cata-strip-count">{s.count}</span>
-                    {s.word && <span className="cata-strip-word"> {labelOf(s.word)}</span>}
-                  </span>
+                  <span className="cata-strip-family">{entryOf(s.id).name}</span>
+                  <span className="cata-strip-count">{s.count}</span>
+                  {s.word && <span className="cata-strip-word">{labelOf(s.word)}</span>}
                 </span>
               ))}
             </span>

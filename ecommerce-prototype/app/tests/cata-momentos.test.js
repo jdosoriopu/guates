@@ -1,4 +1,5 @@
-import { test } from "node:test";
+import React from "react";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createDrafts, EMPTY } from "../src/cata/drafts.js";
 import { guestScreen, onlyYours } from "../src/cata/guest-logic.js";
@@ -250,4 +251,31 @@ test("the guest's own moments come from the drafts, else from the server, and on
   const late = momentOwn({ position: 2, answers: null, moments: {} }, drafts);
   assert.deepEqual(Object.keys(late.moments), ["fragancia", "aroma", "caliente", "tibio", "frio"]);
   assert.deepEqual(late.words, []);
+});
+
+let vite;
+after(() => vite?.close());
+const render = async (path, name, props) => {
+  if (!vite) {
+    const { createServer } = await import("vite");
+    vite = await createServer({ configFile: false, root: new URL("..", import.meta.url).pathname, logLevel: "silent", server: { middlewareMode: true, hmr: false }, appType: "custom" });
+  }
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  return renderToStaticMarkup(React.createElement((await vite.ssrLoadModule(path))[name], props));
+};
+
+test("own moments take each moment's picks as an array, with notes and shared marks beside them", async () => {
+  const html = await render("/src/cata/RevealCard.jsx", "OwnMoments", {
+    own: { caliente: [MORA], frio: [ROSA] },
+    notes: { frio: "No alcanzó a entrar en el resultado del grupo." },
+    shared: (id) => id === MORA,
+  });
+  assert.equal(html.match(/<svg /g).length, 5);
+  assert.equal(html.match(/aria-label="Tu taza, vacía"/g).length, 3);
+  assert.match(html, /aria-label="Tu taza: mora"/);
+  assert.match(html, /<li class="cata-flavour is-shared"[^>]*>mora<span class="cata-sr"> \(también lo encontró el grupo\)<\/span><\/li>/);
+  assert.match(html, /<li class="cata-flavour"[^>]*>rosa<\/li>/);
+  assert.equal(html.match(/No alcanzó a entrar en el resultado del grupo\./g).length, 1);
+  const bare = await render("/src/cata/RevealCard.jsx", "OwnMoments", { own: {} });
+  assert.equal(bare.match(/aria-label="Tu taza, vacía"/g).length, 5);
 });

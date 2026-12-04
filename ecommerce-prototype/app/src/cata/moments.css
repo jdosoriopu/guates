@@ -128,34 +128,47 @@
   container-type: inline-size;
   display: flex;
   align-items: center;
+  gap: 0.3em;
   flex-shrink: 1;
   flex-basis: 0;
   min-width: 2.5em;
+  padding: 0 var(--space-2);
+  overflow: hidden;
   border-right: 1.5px solid var(--cafe-de-origen);
+  font-size: 14px;
+  line-height: 18px;
+  white-space: nowrap;
 }
 .cata-strip-seg:last-child {
   border-right: 0;
 }
-.cata-strip-text {
-  padding: 0 var(--space-2);
+/* The count never shrinks; the word gives way first, then the family's name. */
+.cata-strip-family,
+.cata-strip-word {
+  min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: clip;
-  font: 700 14px/18px var(--font-slab);
+  text-overflow: ellipsis;
+}
+.cata-strip-family {
+  flex: 0 1 auto;
+  font: 700 1em/inherit var(--font-slab);
 }
 .cata-strip-count {
+  flex: none;
+  font: 700 1em/inherit var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 .cata-strip-word {
-  font: 400 13px/18px var(--font-sans);
+  flex: 0 1000 auto;
+  font: 400 0.93em/inherit var(--font-sans);
 }
-/* A narrow segment drops its word first, then its family's name; the count always stays. */
-@container (max-width: 150px) {
+/* A narrow segment drops its word first, then its family's name; ems keep the room size in step. */
+@container (max-width: 10.5em) {
   .cata-strip-word {
     display: none;
   }
 }
-@container (max-width: 80px) {
+@container (max-width: 5.75em) {
   .cata-strip-family {
     display: none;
   }
@@ -181,13 +194,10 @@
   height: 56px;
   border-radius: var(--radius-lg);
 }
-.cata-strips--room .cata-strip-text {
+.cata-strips--room .cata-strip-seg {
   padding: 0 var(--space-3);
   font-size: 18px;
   line-height: 22px;
-}
-.cata-strips--room .cata-strip-word {
-  font-size: 16px;
 }
 
 /* The guest's own five cups, one per moment, each with its picks beneath. */
@@ -226,6 +236,11 @@
   font-size: 12px;
   line-height: 16px;
   overflow-wrap: anywhere;
+}
+.cata-own-moment-picks .is-shared {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .cata-own-moment .cata-own-note {
   margin: 0;

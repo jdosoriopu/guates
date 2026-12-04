@@ -383,6 +383,12 @@ test("the recount on the phone shows the five moments and my five cups", async (
   await expect(ownCups(Ana).nth(2)).toHaveAttribute("aria-label", "Tu taza: mora");
   await expect(ownCups(Ana).nth(3)).toHaveAttribute("aria-label", "Tu taza, vacía");
   await expect(Ana.getByText("Solo tú encontraste zorrillo.", { exact: true })).toBeVisible();
+  // Beto found mora too, so Ana's mora is marked as shared; nobody else found zorrillo.
+  const ownPills = Ana.getByRole("region", { name: "Lo que encontraste tú" }).getByRole("listitem");
+  await expect(ownPills.filter({ hasText: /^mora/ })).toHaveText("mora (también lo encontró el grupo)");
+  await expect(ownPills.filter({ hasText: /^mora/ })).toHaveClass(/is-shared/);
+  await expect(ownPills.filter({ hasText: /^zorrillo/ })).toHaveText("zorrillo");
+  await expect(ownPills.filter({ hasText: /^zorrillo/ })).not.toHaveClass(/is-shared/);
   await expect(Beto.getByRole("heading", { name: "Esto encontró la sala", level: 1 })).toBeVisible();
   await expect(Beto.getByText(/^Solo tú encontraste/)).toHaveCount(0);
   await expect(Ana.locator("body")).not.toContainText("Lote 1");
@@ -411,6 +417,11 @@ test("the reveal and the summary keep the moments", async ({ page, browser }) =>
     await expect(ownCups(summary)).toHaveCount(5);
   }
   await expect(strips(Ana.getByRole("article", { name: "Café 1 era…" }))).toHaveCount(5);
+  // Nobody noted café 2: one sentence instead of the strips, and the guest's five cups stay, empty.
+  const unanswered = Ana.getByRole("article", { name: "Café 2 era…" });
+  await expect(unanswered.getByText("Nadie alcanzó a anotar este café.", { exact: true })).toBeVisible();
+  await expect(strips(unanswered)).toHaveCount(0);
+  for (let i = 0; i < 5; i++) await expect(ownCups(unanswered).nth(i)).toHaveAttribute("aria-label", "Tu taza, vacía");
   await expect(ownCups(Ana.getByRole("article", { name: "Café 1 era…" })).first()).toHaveAttribute("aria-label", "Tu taza: miel");
   for (const phone of Object.values(phones)) await phone.context().close();
 });
@@ -430,4 +441,40 @@ test("a guest who arrived for the results sees them with empty cups", async ({ p
   for (let i = 0; i < 5; i++) await expect(ownCups(dora).nth(i)).toHaveAttribute("aria-label", "Tu taza, vacía");
   await expect(dora.getByText("No encontramos esta cata.")).toHaveCount(0);
   for (const phone of [...Object.values(phones), dora]) await phone.context().close();
+});
+
+// Four families with long names and words, drawn in strips of growing width at both sizes.
+const LONG = [
+  { id: "acido-y-fermentado", count: 4, words: [{ id: "acido-y-fermentado/acido/aromaticos-acidos", count: 4 }] },
+  { id: "nueces-y-cacao", count: 3, words: [{ id: "nueces-y-cacao/cacao/chocolate-amargo", count: 3 }] },
+  { id: "verde-y-vegetal", count: 2, words: [{ id: "verde-y-vegetal/verde/verde-oscuro", count: 2 }] },
+  { id: "afrutado", count: 1, words: [{ id: "afrutado/bayas/mora", count: 1 }] },
+];
+
+test("a narrow segment drops its word, then its family, and never its count", async ({ page }) => {
+  await page.goto("/cata/NOEXISTE");
+  await expect(page.getByRole("heading", { name: "No encontramos esta cata." })).toBeVisible();
+  const segments = await page.evaluate(async (families) => {
+    const { mountStrips } = await import("/tests/fixtures/mount-strips.jsx");
+    const widths = [];
+    for (let w = 150; w <= 1000; w += 10) widths.push(w);
+    return mountStrips({ families, widths });
+  }, LONG);
+  expect(segments.length).toBeGreaterThan(100);
+  const seen = { word: false, family: false, both: false };
+  for (const s of segments) {
+    const where = `${s.size} segment of ${s.width}px, ${s.inner}px inside (${s.family})`;
+    expect(s.count.width, where).toBeGreaterThan(0);
+    expect(s.count.left, where).toBeGreaterThanOrEqual(s.left - 0.5);
+    expect(s.count.right, where).toBeLessThanOrEqual(s.right + 0.5);
+    expect(s.countText, where).toMatch(/^\d+$/);
+    if (s.inner <= s.wordLimit - 1) expect(s.wordShown, where).toBe(false);
+    if (s.inner <= s.familyLimit - 1) expect(s.familyShown, where).toBe(false);
+    if (s.inner > s.familyLimit + 1) expect(s.familyShown, where).toBe(true);
+    if (s.inner > s.wordLimit + 1) expect(s.wordShown, where).toBe(true);
+    if (!s.wordShown && s.familyShown) seen.word = true;
+    if (!s.familyShown) seen.family = true;
+    if (s.wordShown) seen.both = true;
+  }
+  expect(seen).toEqual({ word: true, family: true, both: true });
 });

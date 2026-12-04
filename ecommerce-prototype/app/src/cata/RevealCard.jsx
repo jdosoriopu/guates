@@ -14,30 +14,34 @@ import { processNote } from "./process.js";
 import "./shared.css";
 import "./reveal.css";
 
-export function OwnMoments({ own }) {
+export function OwnMoments({ own, notes = {}, shared = () => false }) {
   return (
     <ul className="cata-own-moments">
       {MOMENTS.map((moment) => {
-        const picks = own[moment] ?? { words: [] };
-        const note = ownNote(picks);
+        const words = own[moment] ?? [];
         return (
           <li key={moment} className="cata-own-moment">
             <span className="cata-own-moment-name">{STAGE_COPY[moment].name}</span>
-            <Cup ids={picks.words} size={44} />
-            {picks.words.length > 0 && (
+            <Cup ids={words} size={44} />
+            {words.length > 0 && (
               <ul className="cata-own-moment-picks">
-                {mostPrecise(picks.words).map((id) => (
-                  <Flavour key={id} id={id} as="li" />
+                {mostPrecise(words).map((id) => (
+                  <Flavour key={id} id={id} as="li" className={shared(id) ? "is-shared" : undefined}>
+                    {labelOf(id)}
+                    {shared(id) && <span className="cata-sr"> (también lo encontró el grupo)</span>}
+                  </Flavour>
                 ))}
               </ul>
             )}
-            {note && <p className="cata-own-note">{note}</p>}
+            {notes[moment] && <p className="cata-own-note">{notes[moment]}</p>}
           </li>
         );
       })}
     </ul>
   );
 }
+
+const byMoment = (moments, fn) => Object.fromEntries(Object.entries(moments).map(([m, picks]) => [m, fn(picks)]));
 
 export function Own({ own, group, vocabulary, level }) {
   const byMoments = Boolean(own?.moments);
@@ -55,7 +59,7 @@ export function Own({ own, group, vocabulary, level }) {
   return (
     <Region level={level} title="Lo que encontraste tú">
       {byMoments ? (
-        <OwnMoments own={own.moments} />
+        <OwnMoments own={byMoment(own.moments, (p) => p.words)} notes={byMoment(own.moments, ownNote)} shared={shared} />
       ) : wheel ? (
         <div className="cata-own-cup">
           <Cup ids={own.words} size={72} />
