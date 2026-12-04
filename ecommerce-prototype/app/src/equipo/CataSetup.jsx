@@ -11,7 +11,10 @@ const FICHAS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
 let nextKey = 1;
 const row = (c) => ({ key: nextKey++, contentKey: null, ...c, guatesNotes: c.guatesNotes ?? "" });
 
+const WHEEL_LINE = "Los invitados eligen de la rueda de sabores completa. Es la misma en todas las catas.";
+
 const draftFrom = (d) => ({
+  vocabulary: d.vocabulary,
   name: d.name,
   date: d.date ?? "",
   place: d.place ?? "",
@@ -25,7 +28,7 @@ const bodyFrom = (draft) => ({
   name: draft.name.trim(),
   date: draft.date.trim() || null,
   place: draft.place.trim() || null,
-  words: draft.words,
+  ...(draft.vocabulary === "rueda" ? {} : { words: draft.words }),
   coffees: draft.coffees.map((c) =>
     c.source === "catalogo"
       ? { source: "catalogo", variantId: c.variantId, name: c.name, guatesNotes: c.guatesNotes || null }
@@ -327,7 +330,11 @@ export function CataSetup({ detail, onOpened }) {
         )}
       </section>
 
-      <Words words={draft.words} onChange={(words) => edit({ words })} />
+      {draft.vocabulary === "rueda" ? (
+        <p className="eq-card body">{WHEEL_LINE}</p>
+      ) : (
+        <Words words={draft.words} onChange={(words) => edit({ words })} />
+      )}
       </fieldset>
 
       <div aria-live="polite">

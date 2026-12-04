@@ -693,6 +693,37 @@ test("the host sets up and runs a cata from the dashboard", async ({ page, brows
   await ana.context().close();
 });
 
+test("a new cata has no word list to set up, an old draft keeps its own", async ({ page }) => {
+  await login(page);
+  await page.getByRole("navigation", { name: "Tablero" }).getByRole("link", { name: "Catas" }).click();
+  await page.getByRole("button", { name: "Nueva cata" }).click();
+  await page.getByLabel("Nombre de la cata").fill("Cata de la rueda");
+  await page.getByRole("button", { name: "Crear" }).click();
+  await expect(heading(page)).toHaveText("Cata de la rueda");
+  const id = Number(/\/catas\/(\d+)$/.exec(page.url())[1]);
+  expect((await (await page.request.get(`/api/equipo/catas/${id}`)).json()).vocabulary).toBe("rueda");
+
+  await expect(page.getByRole("list", { name: "Palabras" })).toHaveCount(0);
+  await expect(page.getByLabel("Agregar palabra")).toHaveCount(0);
+  await expect(page.getByText("Los invitados eligen de la rueda de sabores completa. Es la misma en todas las catas.", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Nombre de la cata").fill("Cata de la rueda, segunda");
+  const put = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith(`/api/equipo/catas/${id}`));
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
+  expect((await put).postDataJSON()).not.toHaveProperty("words");
+  await expect(page.getByText("Guardado", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Nombre de la cata")).toHaveValue("Cata de la rueda, segunda");
+  await expect(page.getByRole("list", { name: "Palabras" })).toHaveCount(0);
+
+  const old = await createCata(page, { name: "Cata de la lista vieja", coffees: [ELEGANTE], vocabulary: "lista" });
+  await page.goto(`/equipo/catas/${old.id}`);
+  await expect(heading(page)).toHaveText("Cata de la lista vieja");
+  await expect(page.getByRole("list", { name: "Palabras" }).getByText("chocolate", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Agregar palabra")).toBeVisible();
+  await expect(page.getByText("Los invitados eligen de la rueda de sabores completa.", { exact: false })).toHaveCount(0);
+});
+
 test("an open cata cannot be edited", async ({ page }) => {
   const { id } = await openCata(page, "Cata ya abierta");
   await page.goto(`/equipo/catas/${id}`);
