@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import { Link } from "./App.jsx";
 import { confirmStillValid, nextAction, people } from "./cata-logic.js";
@@ -18,6 +18,9 @@ const QR_DONE_LABEL = "Código QR para volver a ver la cata";
 const NOBODY = "Nadie ha marcado listo todavía. ¿Mostrar el resultado de todos modos?";
 const NOT_REVEALED = "No alcanzó a revelarse, así que no tiene resultado del grupo.";
 const FINISH = "¿Terminar la cata? Los cafés sin revelar se mostrarán sin resultado del grupo.";
+const GUARDED = "Espera un momento: la sala está viendo el resultado.";
+// The reveal takes the first tap's place, so the actions wait this long before a tap can reach them.
+const GUARD_MS = 1500;
 
 const roomUrl = (d) => roomLink(location.origin, d.code, d.roomKey);
 
@@ -80,6 +83,22 @@ function Room({ detail }) {
   );
 }
 
+// True for a short while after the reveal button replaces another action, so one double tap never does two things.
+function useRevealGuard(revealKey) {
+  const [guarded, setGuarded] = useState(false);
+  const seen = useRef(revealKey);
+  // A layout effect, so no click can land between the button's appearance and its guard.
+  useLayoutEffect(() => {
+    if (revealKey === seen.current) return undefined;
+    seen.current = revealKey;
+    setGuarded(revealKey != null);
+    if (revealKey == null) return undefined;
+    const timer = setTimeout(() => setGuarded(false), GUARD_MS);
+    return () => clearTimeout(timer);
+  }, [revealKey]);
+  return guarded && revealKey != null;
+}
+
 export function CataLive({ initial }) {
   const { Button } = window.Guates;
   const id = initial.id;
@@ -90,6 +109,8 @@ export function CataLive({ initial }) {
   const { data, error: gone } = usePolling((v, opts) => pollCata(id, v, opts));
   const detail = data && data.version > latest.version ? data : latest;
   const pending = asking && confirmStillValid(asking, detail) ? asking : null;
+  const action = nextAction(detail);
+  const guarded = useRevealGuard(action?.kind === "revelar" ? action.position : null);
 
   useEffect(() => {
     if (asking && !pending) setAsking(null);
@@ -111,7 +132,6 @@ export function CataLive({ initial }) {
   };
 
   const current = detail.coffees.find((c) => c.position === detail.current);
-  const action = nextAction(detail);
   const primary = () => {
     if (action.kind === "abrir-cafe") return run(() => api.openCoffee(id, action.position));
     if (action.kind === "revelar") return run(() => api.revealCoffee(id, action.position));
@@ -152,15 +172,20 @@ export function CataLive({ initial }) {
         )}
         {action && !blocking && (
           <div className="eq-actions">
-            <Button type="button" disabled={busy} onClick={primary}>
+            <Button type="button" disabled={busy || guarded} onClick={primary}>
               {action.label}
             </Button>
             {action.kind !== "terminar" && (
-              <Button variant="secondary" type="button" disabled={busy} onClick={() => setAsking({ kind: "terminar" })}>
+              <Button variant="secondary" type="button" disabled={busy || guarded} onClick={() => setAsking({ kind: "terminar" })}>
                 Terminar la cata
               </Button>
             )}
           </div>
+        )}
+        {action && !blocking && guarded && (
+          <p role="status" className="body-sm eq-muted">
+            {GUARDED}
+          </p>
         )}
       </section>
 
@@ -216,7 +241,7 @@ export function CataLive({ initial }) {
       {listed.length > 0 && (
         <section aria-labelledby="eq-revelados">
           <h2 id="eq-revelados" className="eq-h2">
-            {over ? "Cafés de la cata" : "Revelados"}
+            {over ? "Cafés de la cata" : "Resultados en la sala"}
           </h2>
           {listed.map((c) => (
             <RevealCard
@@ -225,6 +250,7 @@ export function CataLive({ initial }) {
               position={c.position}
               identity={{ name: c.name, contentKey: c.contentKey, process: c.process, guatesNotes: c.guatesNotes }}
               group={c.group}
+              kicker={c.state === "recuento" ? `Café ${c.position}, sin revelar todavía` : undefined}
             >
               {over && c.state !== "revelado" && <p className="cata-reveal-part">{NOT_REVEALED}</p>}
             </RevealCard>

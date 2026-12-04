@@ -57,7 +57,7 @@ export function revealText(identity) {
   return { look, name: branded ? look.name : identity.name, detail };
 }
 
-export const RevealCard = forwardRef(function RevealCard({ position, identity, group, own, level = 2, staged = false, children }, headingRef) {
+export const RevealCard = forwardRef(function RevealCard({ position, identity, group, own, level = 2, staged = false, kicker = `Café ${position} era…`, children }, headingRef) {
   const headingId = useId();
   const { look, name, detail } = revealText(identity);
   const explained = processNote(identity.process);
@@ -67,7 +67,7 @@ export const RevealCard = forwardRef(function RevealCard({ position, identity, g
     <article className={`cata-reveal${staged ? " cata-reveal--staged" : ""}`} aria-labelledby={headingId}>
       <div className="cata-reveal-band" style={{ background: `var(--${look.tone})`, color: `var(--${look.ink})` }}>
         <Heading id={headingId} ref={headingRef} tabIndex={-1} className="cata-reveal-kicker">
-          Café {position} era…
+          {kicker}
         </Heading>
         <Illustration name={look.art} color={look.artInk} size={140} title={name} />
         <p className="cata-reveal-name">{name}</p>

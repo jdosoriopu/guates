@@ -618,10 +618,15 @@ test("the host sets up and runs a cata from the dashboard", async ({ page, brows
   await page.getByRole("button", { name: "Mostrar lo que encontró la sala" }).click();
   await expect(page.getByText("Café 1: la sala está viendo el resultado")).toBeVisible();
   await expect(page.getByRole("region", { name: "Lo que encontró el grupo (1 persona)" })).toBeVisible();
+  // The pause is not a reveal, even on the host's own screen.
+  const results = page.getByRole("region", { name: "Resultados en la sala" });
+  await expect(results.getByRole("article", { name: "Café 1, sin revelar todavía" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Café 1 era…" })).toHaveCount(0);
+  await expect(page.getByText("Revelados", { exact: true })).toHaveCount(0);
   await expect(heading(room)).toHaveText("Lo que encontró la sala");
   await roomHidesSecrets("Geisha", "El Elegante", "Lote sorpresa", "Perezoso");
   await page.getByRole("button", { name: "Revelar quién era" }).click();
-  await expect(page.getByRole("article", { name: "Café 1 era…" })).toContainText("Jazmín y miel");
+  await expect(results.getByRole("article", { name: "Café 1 era…" })).toContainText("Jazmín y miel");
   await expect(heading(room)).toHaveText("Café 1 era…");
   await expect(room.locator("main")).toContainText("Geisha Feria");
   await roomHidesSecrets("Lote sorpresa", "Perezoso");
@@ -878,6 +883,45 @@ test("two taps: the room's answers first, then who it was", async ({ page, brows
   expect(bodies(roomBodies).some((b) => b.count?.position === 1), "sala: recuento del café 1").toBe(true);
 
   for (const p of [...phones, room]) await p.context().close();
+});
+
+test("a double tap on the first tap never reveals", async ({ page, browser }) => {
+  const { id, code, roomKey, h } = await openCata(page, "Cata de doble toque");
+  const ana = await joinAs(browser, code, "Ana");
+  const room = await newScreen(browser);
+  await room.goto(`/cata/${code}/pantalla#k=${encodeURIComponent(roomKey)}`);
+  await h.abrirCafe(1);
+  await fillSheet(ana, { words: ["miel"] });
+  await page.goto(`/equipo/catas/${id}`);
+  await expect(page.getByText("1 de 1 listos")).toBeVisible();
+
+  // The second tap lands where the first did, as soon as the first one's answer has turned the button into the reveal.
+  const mostrar = page.getByRole("button", { name: "Mostrar lo que encontró la sala" });
+  const box = await mostrar.boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.click(x, y);
+  const revelar = page.getByRole("button", { name: "Revelar quién era" });
+  await expect(revelar).toBeVisible({ timeout: 1000 });
+  await page.mouse.click(x, y);
+  await expect(revelar).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Terminar la cata" })).toBeDisabled();
+  await expect(page.getByText("Espera un momento: la sala está viendo el resultado.")).toBeVisible();
+  await expect(page.getByText(/^¿Terminar la cata\?/)).toHaveCount(0);
+
+  await page.waitForTimeout(500);
+  const detail = await (await page.request.get(`/api/equipo/catas/${id}`)).json();
+  expect(detail.coffees.find((c) => c.position === 1).state).toBe("recuento");
+  await expect(heading(room)).toHaveText("Lo que encontró la sala");
+  await expect(heading(ana)).toHaveText("Esto encontró la sala");
+  for (const screen of [ana, room]) for (const secret of ["Geisha", "El Elegante", "Jazmín"]) await expect(screen.locator("body")).not.toContainText(secret);
+
+  // The guard is short: the reveal is there for a separate tap.
+  await expect(revelar).toBeEnabled({ timeout: 3000 });
+  await expect(page.getByText("Espera un momento: la sala está viendo el resultado.")).toHaveCount(0);
+  await revelar.click();
+  await expect(heading(room)).toHaveText("Café 1 era…");
+  for (const p of [ana, room]) await p.context().close();
 });
 
 // True when the element and every ancestor are fully opaque and unclipped: the entrance has reached its last frame.
