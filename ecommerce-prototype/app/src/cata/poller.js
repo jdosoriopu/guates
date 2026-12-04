@@ -6,8 +6,9 @@ const TROUBLE_AFTER = 3;
 
 // Polls only while the tab is visible: hiding clears the pending timer, showing polls at once. 401/404 stop it for good.
 // onTrouble(true) after a few failed polls in a row, onTrouble(false) on the next one that is answered.
-// onData's second argument says { missed: true } for the first answer asked for after the tab was hidden: what it
-// brings may have happened while nobody could see it.
+// onData's second argument says { missed: true } for an answer to a poll that was asked for after the tab was hidden,
+// or that was still out when the tab was hidden: what it brings may have happened while nobody could see it. The mark
+// is read when the answer arrives, so a hide during the request counts even if the tab is visible again by then.
 export function createPoller({ fetcher, intervalMs, onData, onFatal, onTrouble = () => {}, doc = document, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let running = false;
   let timer = null;
@@ -43,10 +44,11 @@ export function createPoller({ fetcher, intervalMs, onData, onFatal, onTrouble =
     timer = null;
     if (!running || inFlight || !visible()) return;
     inFlight = new AbortController();
-    const missed = away;
+    const wasAway = away;
     away = false;
     try {
       const next = await fetcher(version, { signal: inFlight.signal });
+      const missed = wasAway || away;
       failures = 0;
       if (running) trouble(false);
       if (running && next !== null) {
@@ -54,7 +56,7 @@ export function createPoller({ fetcher, intervalMs, onData, onFatal, onTrouble =
         onData(next, { missed });
       }
     } catch (err) {
-      away ||= missed;
+      away ||= wasAway;
       if (running && isFatal(err)) {
         stop();
         onFatal(err);

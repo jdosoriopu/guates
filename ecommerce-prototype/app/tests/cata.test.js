@@ -263,6 +263,21 @@ test("each poll sends the last version seen", async () => {
   poller.stop();
 });
 
+test("an answer to a poll that was out while the tab was hidden arrives marked as missed", async () => {
+  const env = fakeEnv();
+  const seen = [];
+  let answer;
+  const fetcher = () => new Promise((resolve) => (answer = resolve));
+  const poller = createPoller({ fetcher, intervalMs: 2000, onData: (d, mark) => seen.push(mark), onFatal() {}, ...env });
+  poller.start();
+  env.setVisibility("hidden");
+  env.setVisibility("visible");
+  answer({ version: 2 });
+  await flush();
+  assert.deepEqual(seen, [{ missed: true }]);
+  poller.stop();
+});
+
 async function withFetch(response, fn) {
   const original = globalThis.fetch;
   globalThis.fetch = async () => response;
