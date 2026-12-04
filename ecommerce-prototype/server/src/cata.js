@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { CatalogUnavailable } from "./catalog.js";
 import { ENTRIES, MAX_PICKS } from "./cata-wheel.js";
-import { wheelWords } from "./cata-wheel-counts.js";
+import { wheelWords, wheelNight } from "./cata-wheel-counts.js";
 
 export const DEFAULT_WORDS = ["chocolate", "panela", "caramelo", "miel", "frutos rojos", "frutas tropicales", "cítricos", "flores", "nueces", "vainilla", "especias", "pan tostado", "hierbas frescas", "vino"];
 export const CONTENT_KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
@@ -138,17 +138,23 @@ export function groupPicture(rows, words, vocabulary = "lista") {
 }
 
 // The night's closing picture, from the revealed coffees: the best-liked ones (ties all stay), the word with the most
-// picks across coffees (ties go to the session's word order) and every surprise word once.
-export function nightFinale(coffees, words) {
+// picks across coffees (ties go to the session's word order) and every surprise word once. A wheel cata names the
+// night's family instead of a word.
+export function nightFinale(coffees, words, vocabulary = "lista") {
   const likings = coffees.map((c) => c.group.liking).filter((v) => v != null);
   const top = likings.length ? Math.max(...likings) : null;
+  const favourite = top == null ? [] : coffees.filter((c) => c.group.liking === top).map((c) => ({ position: c.position, identity: c.identity, liking: top }));
+  if (vocabulary === "rueda") {
+    const { family, surprises } = wheelNight(coffees);
+    return { favourite, word: null, family, surprises };
+  }
   const totals = new Map(words.map((w) => [w, 0]));
   for (const c of coffees) for (const { word, count } of c.group.words) if (totals.has(word)) totals.set(word, totals.get(word) + count);
   let word = null;
   for (const [w, count] of totals) if (count > 0 && (!word || count > word.count)) word = { word: w, count };
   const surprised = new Set(coffees.flatMap((c) => c.group.surprises));
   return {
-    favourite: top == null ? [] : coffees.filter((c) => c.group.liking === top).map((c) => ({ position: c.position, identity: c.identity, liking: top })),
+    favourite,
     word,
     surprises: words.filter((w) => surprised.has(w)),
   };
@@ -236,7 +242,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
   const answerRows = (coffeeId) => db.prepare("SELECT * FROM cata_answers WHERE coffee_id = ?").all(coffeeId);
   const group = (c, words, vocabulary) => groupPicture(answerRows(c.id).map(answersJson), words, vocabulary);
   const finaleOf = (coffees, words, vocabulary) =>
-    nightFinale(coffees.filter((c) => c.state === "revelado").map((c) => coffeeView(c, { reveal: (rc) => group(rc, words, vocabulary) })), words);
+    nightFinale(coffees.filter((c) => c.state === "revelado").map((c) => coffeeView(c, { reveal: (rc) => group(rc, words, vocabulary) })), words, vocabulary);
 
   function detail(id, seen) {
     const s = sessionRow(id);

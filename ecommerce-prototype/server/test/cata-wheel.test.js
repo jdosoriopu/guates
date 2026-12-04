@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { WHEEL, ENTRIES, byWheelOrder, mostPrecise, inkOn, MAX_PICKS } from "../src/cata-wheel.js";
-import { createCata, groupPicture } from "../src/cata.js";
+import { createCata, groupPicture, nightFinale } from "../src/cata.js";
 import { evening, opened } from "./cata-helpers.js";
 import { makeDeps } from "./helpers.js";
 import { buildApp } from "../src/app.js";
@@ -228,4 +228,64 @@ test("a wheel cata's revealed coffee is counted by family for the host, the gues
   assert.deepEqual((await e.state(token)).json().coffees[0].group.families, families);
   const room = await e.app.inject({ url: `/api/cata/${e.code}/room`, headers: { authorization: `Bearer ${e.roomKey}` } });
   assert.deepEqual(room.json().reveal.group.families, families);
+});
+
+const coffee = (position, ...rows) => ({ position, identity: { name: `C${position}` }, group: groupPicture(rows, [], "rueda") });
+
+test("the night names the family most people found and its word", () => {
+  const f = nightFinale([coffee(1, guest("afrutado/bayas/mora"), guest("afrutado")), coffee(2, guest("afrutado/bayas/mora"), guest("dulce"), guest("dulce"))], [], "rueda");
+  assert.deepEqual(f.family, { id: "afrutado", count: 3, word: "afrutado/bayas/mora" });
+  assert.equal(f.word, null);
+});
+
+test("a family nobody went deeper into stands alone, and a tie goes to wheel order", () => {
+  const f = nightFinale([coffee(1, guest("dulce"), guest("afrutado"))], [], "rueda");
+  assert.deepEqual(f.family, { id: "afrutado", count: 1, word: null });
+});
+
+test("the family's word sums its counts over the coffees, and a tie goes to wheel order", () => {
+  const lima = guest("afrutado/citricos/lima");
+  const mora = guest("afrutado/bayas/mora");
+  const summed = nightFinale([coffee(1, lima, lima), coffee(2, mora), coffee(3, mora), coffee(4, mora)], [], "rueda");
+  assert.deepEqual(summed.family, { id: "afrutado", count: 5, word: "afrutado/bayas/mora" });
+  const tied = nightFinale([coffee(1, lima), coffee(2, guest("afrutado/bayas"))], [], "rueda");
+  assert.deepEqual(tied.family, { id: "afrutado", count: 2, word: "afrutado/bayas" });
+});
+
+test("no picks, no family", () => {
+  const f = nightFinale([coffee(1, { ...guest(), liking: 4 })], [], "rueda");
+  assert.equal(f.family, null);
+  assert.equal(f.word, null);
+  assert.deepEqual(f.surprises, []);
+  assert.deepEqual(f.favourite, [{ position: 1, identity: { name: "C1" }, liking: 4 }]);
+  assert.deepEqual(nightFinale([], [], "rueda"), { favourite: [], word: null, family: null, surprises: [] });
+});
+
+test("the night's surprises are every coffee's surprises once, in wheel order", () => {
+  const f = nightFinale(
+    [
+      coffee(1, guest("tostado/tabaco"), guest("dulce"), guest("dulce")),
+      coffee(2, guest("tostado/tabaco"), guest("afrutado/citricos/lima"), guest("dulce")),
+    ],
+    [],
+    "rueda",
+  );
+  assert.deepEqual(f.surprises, ["afrutado/citricos/lima", "tostado/tabaco"]);
+});
+
+test("an old cata's finale has no family", () => {
+  const old = { position: 1, identity: { name: "C1" }, group: groupPicture([guest("miel")], ["miel"]) };
+  assert.deepEqual(nightFinale([old], ["miel"]), { favourite: [], word: { word: "miel", count: 1 }, surprises: [] });
+});
+
+test("a finished wheel cata sends the night's family", async () => {
+  const { e, token } = await tasting("rueda");
+  assert.equal((await e.answer(token, 1, { words: ["afrutado/bayas/mora"], liking: 5, done: true })).statusCode, 200);
+  assert.equal((await e.api("POST", `/catas/${e.id}/cafes/1/revelar`)).statusCode, 200);
+  assert.equal((await e.api("POST", `/catas/${e.id}/terminar`)).statusCode, 200);
+  const { finale } = (await e.state(token)).json();
+  assert.equal(finale.word, null);
+  assert.deepEqual(finale.family, { id: "afrutado", count: 1, word: "afrutado/bayas/mora" });
+  assert.deepEqual(finale.surprises, []);
+  assert.equal(finale.favourite.length, 1);
 });

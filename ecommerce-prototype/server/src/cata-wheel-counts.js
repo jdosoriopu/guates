@@ -33,3 +33,18 @@ export function wheelWords(answered) {
 
   return { families, words: counted.map(({ id, count }) => ({ word: id, count })), surprises };
 }
+
+// The night over the revealed coffees: the family with the most summed picks and, under it, the entry with the most
+// summed picks (ties in wheel order); every coffee's surprises once, in wheel order.
+export function wheelNight(coffees) {
+  const sum = (pairs) => {
+    const totals = new Map();
+    for (const { id, count } of pairs) totals.set(id, (totals.get(id) ?? 0) + count);
+    return [...totals].map(([id, count]) => ({ id, count })).sort(byCount)[0] ?? null;
+  };
+  const families = coffees.flatMap((c) => c.group.families);
+  const top = sum(families);
+  const family = top && { ...top, word: sum(families.filter((f) => f.id === top.id).flatMap((f) => f.words))?.id ?? null };
+  const surprises = [...new Set(coffees.flatMap((c) => c.group.surprises))].sort(byWheelOrder);
+  return { family, surprises };
+}
