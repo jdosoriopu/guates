@@ -3,7 +3,8 @@ import { hasContent } from "./drafts.js";
 import { Illustration } from "./Illustration.jsx";
 import { Scale } from "./Scale.jsx";
 import { beatClass, useBeats } from "./motion.js";
-import { DONE, STEPS, firstStep } from "./sheet-steps.js";
+import { DONE, firstStep, stepsFor } from "./sheet-steps.js";
+import { WheelStep } from "./WheelStep.jsx";
 
 const SCALES = [
   { key: "sweetness", label: "Dulzor", hint: "Qué tan dulce se siente, sin azúcar.", low: "suave", high: "intenso" },
@@ -15,7 +16,7 @@ const QUESTIONS = { words: "¿A qué te huele y a qué te sabe?", feel: "¿Cómo
 
 const STATUS = { saving: "Guardando…", saved: "Guardado" };
 
-export const Sheet = forwardRef(function Sheet({ position, total, words, answers, status, message, onChange }, headingRef) {
+export const Sheet = forwardRef(function Sheet({ position, total, vocabulary, words, answers, status, message, onChange }, headingRef) {
   const [step, setStep] = useState(() => firstStep(answers));
   const [back, setBack] = useState(false);
   const arrived = useRef(false);
@@ -47,9 +48,10 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
   const toggle = (word) =>
     change({ words: answers.words.includes(word) ? answers.words.filter((w) => w !== word) : [...answers.words, word] });
 
+  const steps = stepsFor(vocabulary);
   const done = step === "done";
   const reached = useBeats(2, { play: done, gap: 250 });
-  const look = done ? DONE : STEPS[step];
+  const look = done ? DONE : steps[step];
   const heading = (text, className = "") => (
     <h2 ref={headingRef} tabIndex={-1} className={`cata-step-question ${className}`.trim()}>
       {text}
@@ -57,18 +59,21 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
   );
 
   const content = {
-    words: (
-      <>
-        <p className="cata-step-hint">Toca todo lo que encuentres. No hay respuestas malas.</p>
-        <div className="cata-chips">
-          {words.map((word) => (
-            <button key={word} type="button" className="cata-chip" aria-pressed={answers.words.includes(word)} onClick={() => toggle(word)}>
-              {word}
-            </button>
-          ))}
-        </div>
-      </>
-    ),
+    words:
+      vocabulary === "rueda" ? (
+        <WheelStep picks={answers.words} onChange={(next) => change({ words: next })} />
+      ) : (
+        <>
+          <p className="cata-step-hint">Toca todo lo que encuentres. No hay respuestas malas.</p>
+          <div className="cata-chips">
+            {words.map((word) => (
+              <button key={word} type="button" className="cata-chip" aria-pressed={answers.words.includes(word)} onClick={() => toggle(word)}>
+                {word}
+              </button>
+            ))}
+          </div>
+        </>
+      ),
     feel: SCALES.map((s) => <Scale key={s.key} {...s} value={answers[s.key]} onChange={(v) => change({ [s.key]: v })} />),
     liking: (
       <>
@@ -96,7 +101,7 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
           Café {position} de {total}
         </h1>
         <span className="cata-progress" aria-hidden="true">
-          {STEPS.map((s, i) => (
+          {steps.map((s, i) => (
             <span key={s.key} className={`cata-progress-part${done || i <= step ? " is-on" : ""}`} />
           ))}
         </span>
@@ -137,7 +142,7 @@ export const Sheet = forwardRef(function Sheet({ position, total, words, answers
                   Atrás
                 </button>
               )}
-              {step < STEPS.length - 1 ? (
+              {step < steps.length - 1 ? (
                 <button type="button" className="cata-btn cata-btn--primary" onClick={() => go(step + 1)}>
                   {look.next}
                 </button>

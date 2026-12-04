@@ -174,6 +174,7 @@ function GuestSession({ code, token, drafts, persistent, guestName, notice, focu
             ref={headingRef}
             position={current.position}
             total={session.total}
+            vocabulary={session.vocabulary}
             words={session.words}
             answers={drafts.get(current.position)}
             status={save.status}

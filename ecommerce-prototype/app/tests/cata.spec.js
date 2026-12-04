@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { FERIA_ID } from "./helpers.js";
+import { WHEEL, MAX_PICKS } from "../generated/cata-wheel.js";
 import { OWNER, login, createCata, host, join, joinAs, newPhone, recordCata, blindViolations, coffeeStates, fillSheet } from "./cata-helpers.js";
 
 const ELEGANTE = { source: "catalogo", variantId: FERIA_ID, name: "Geisha Feria", guatesNotes: "Jazmín y miel" };
@@ -1412,4 +1413,174 @@ test("a phone without signal at the first tap keeps its edits, marked as not cou
   await expect(own(ana)).toContainText("Lo escribí sin señal");
   await expect(own(beto).getByRole("listitem").filter({ hasText: "chocolate" })).toHaveCount(1);
   for (const phone of [ana, beto]) await phone.context().close();
+});
+
+// The flavour wheel: step 1 of a "rueda" cata.
+async function openWheel(page, browser, name) {
+  await login(page);
+  const cata = await createCata(page, { name, coffees: [ELEGANTE, SORPRESA], vocabulary: "rueda" });
+  const h = host(page, cata.id);
+  await h.abrir();
+  const guest = await joinAs(browser, cata.code, "Ana");
+  await h.abrirCafe(1);
+  await expect(guest.getByRole("heading", { name: "¿A qué te huele y a qué te sabe?", exact: true })).toBeVisible();
+  return { ...cata, h, guest };
+}
+
+const tile = (phone, family) => phone.getByRole("button", { name: new RegExp(`^${family}(, \\d+ elegidas?)?$`) });
+const cup = (phone, name) => phone.getByRole("img", { name, exact: true });
+
+async function tabTo(phone, locator, limit = 80) {
+  for (let i = 0; i < limit; i++) {
+    if (await locator.evaluate((el) => el === document.activeElement)) return;
+    await phone.keyboard.press("Tab");
+  }
+  throw new Error("Tab never reached the element");
+}
+
+test("a guest reaches an outer word in two taps and removes it from the cup", async ({ page, browser }) => {
+  const { guest } = await openWheel(page, browser, "Cata de la rueda");
+  await expect(guest.getByText("Abre la familia que más se le parezca y toca todo lo que encuentres. No hay respuestas malas.")).toBeVisible();
+  await expect(guest.getByText("Basada en la Rueda de Sabores del Catador de Café, SCA y World Coffee Research.")).toBeVisible();
+  await expect(guest.getByText("Todavía vacía. Sin afán.")).toBeVisible();
+  await expect(guest.getByRole("heading", { name: "Tu taza", exact: true })).toBeVisible();
+
+  const afrutado = tile(guest, "Afrutado");
+  await expect(afrutado).toHaveAccessibleName("Afrutado");
+  await afrutado.click();
+  const dialog = guest.getByRole("dialog", { name: "Afrutado" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveAttribute("aria-modal", "true");
+  await expect(dialog.getByRole("heading", { name: "Afrutado", exact: true })).toBeFocused();
+  await expect(cup(guest, "Tu taza, vacía")).toBeAttached();
+
+  const mora = dialog.getByRole("button", { name: "Mora", exact: true });
+  await expect(mora).toHaveAttribute("aria-pressed", "false");
+  await mora.click();
+  await expect(mora).toHaveAttribute("aria-pressed", "true");
+  await expect(mora).toBeFocused();
+  await expect(dialog.getByRole("status")).toHaveText("mora, agregada");
+  await dialog.getByRole("button", { name: "Listo", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(afrutado).toBeFocused();
+  await expect(afrutado).toHaveAccessibleName("Afrutado, 1 elegida");
+
+  await expect(cup(guest, "Tu taza: mora")).toBeAttached();
+  await expect(guest.getByText("Guardado")).toBeVisible();
+  await guest.getByRole("button", { name: "Quitar mora", exact: true }).click();
+  await expect(cup(guest, "Tu taza, vacía")).toBeAttached();
+  await expect(guest.getByRole("status").filter({ hasText: "mora, quitada" })).toHaveCount(1);
+  await expect(afrutado).toHaveAccessibleName("Afrutado");
+  await expect(guest.getByText("Guardado")).toBeVisible();
+  await guest.reload();
+  await expect(tile(guest, "Afrutado")).toBeVisible();
+  await expect(cup(guest, "Tu taza, vacía")).toBeAttached();
+  await guest.context().close();
+});
+
+test("a general answer comes back when its precise one is removed", async ({ page, browser }) => {
+  const { guest } = await openWheel(page, browser, "Cata de lo general");
+  await tile(guest, "Afrutado").click();
+  const dialog = guest.getByRole("dialog", { name: "Afrutado" });
+  await dialog.getByRole("button", { name: "Afrutado, en general", exact: true }).click();
+  await dialog.getByRole("button", { name: "Mora", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Afrutado, en general", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // A tap outside the sheet closes it and changes nothing.
+  await guest.mouse.click(20, 20);
+  await expect(dialog).toHaveCount(0);
+  await expect(cup(guest, "Tu taza: mora")).toBeAttached();
+  await expect(guest.getByRole("button", { name: /^Quitar / })).toHaveCount(1);
+  await expect(tile(guest, "Afrutado")).toHaveAccessibleName("Afrutado, 1 elegida");
+
+  await guest.getByRole("button", { name: "Quitar mora", exact: true }).click();
+  await expect(cup(guest, "Tu taza: afrutado")).toBeAttached();
+  await expect(guest.getByRole("button", { name: "Quitar afrutado", exact: true })).toBeVisible();
+  await guest.context().close();
+});
+
+test("the wheel works from the keyboard alone", async ({ page, browser }) => {
+  const { guest } = await openWheel(page, browser, "Cata con teclado");
+  const otros = tile(guest, "Otros");
+  await tabTo(guest, otros);
+  await guest.keyboard.press("Enter");
+  const dialog = guest.getByRole("dialog", { name: "Otros" });
+  await expect(dialog.getByRole("heading", { name: "Otros", exact: true })).toBeFocused();
+  const zorrillo = dialog.getByRole("button", { name: "Zorrillo", exact: true });
+  await tabTo(guest, zorrillo);
+  await guest.keyboard.press("Space");
+  await expect(zorrillo).toHaveAttribute("aria-pressed", "true");
+  await expect(zorrillo).toBeFocused();
+
+  // Focus stays inside: from Listo, Tab wraps to the first chip, and Shift+Tab from there back to Listo.
+  const listo = dialog.getByRole("button", { name: "Listo", exact: true });
+  await listo.focus();
+  await guest.keyboard.press("Tab");
+  await expect(dialog.getByRole("button", { name: "Otros, en general", exact: true })).toBeFocused();
+  await guest.keyboard.press("Shift+Tab");
+  await expect(listo).toBeFocused();
+  // A tap on the sheet's blank space drops the focus, yet Tab still lands inside the sheet.
+  await dialog.getByText("Químico", { exact: true }).click();
+  await guest.keyboard.press("Tab");
+  await expect(dialog.getByRole("button", { name: "Otros, en general", exact: true })).toBeFocused();
+  // A note is a second line in the chip, read as its description.
+  await expect(dialog.getByRole("button", { name: "Fenólico", exact: true })).toHaveAccessibleDescription("como esparadrapo o plástico caliente");
+
+  await guest.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(otros).toBeFocused();
+  await expect(cup(guest, "Tu taza: zorrillo")).toBeAttached();
+  await guest.context().close();
+});
+
+test("forty picks fill the cup, the next is refused, and the step still fits a small phone", async ({ page, browser }) => {
+  const { code, guest } = await openWheel(page, browser, "Cata de cuarenta");
+  await guest.setViewportSize({ width: 320, height: 568 });
+  const words = WHEEL.flatMap((f) => f.groups.flatMap((g) => g.words.map((w) => w.id))).slice(0, MAX_PICKS);
+  expect(words).toHaveLength(40);
+  expect(words.some((id) => id.startsWith("otros/"))).toBe(false);
+  const { token } = await guest.evaluate((k) => JSON.parse(localStorage.getItem(k)), `guates.cata.${code}`);
+  const saved = await guest.request.put(`/api/cata/${code}/answers/1`, {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { words, sweetness: null, acidity: null, body: null, liking: null, text: "", done: false },
+  });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await guest.reload();
+  await expect(guest.getByRole("button", { name: /^Quitar / })).toHaveCount(40);
+  await expect(tile(guest, "Afrutado")).toHaveAccessibleName("Afrutado, 18 elegidas");
+
+  expect(await guest.evaluate(() => document.scrollingElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await expect(guest.getByRole("button", { name: "Ahora, un sorbo" })).toBeInViewport();
+  const tray = guest.locator(".cata-wheel-tray");
+  const box = await tray.boundingBox();
+  expect(box.height).toBeLessThanOrEqual(140);
+
+  const statuses = [];
+  guest.on("response", (res) => {
+    if (res.url().includes("/answers/")) statuses.push(res.status());
+  });
+  await tile(guest, "Otros").click();
+  const dialog = guest.getByRole("dialog", { name: "Otros" });
+  const zorrillo = dialog.getByRole("button", { name: "Zorrillo", exact: true });
+  await expect(zorrillo).toHaveAttribute("aria-disabled", "true");
+  // A real tap still lands on an aria-disabled chip; Playwright's actionability check would otherwise wait forever.
+  await zorrillo.click({ force: true });
+  await expect(zorrillo).toHaveAttribute("aria-pressed", "false");
+  await expect(dialog.getByRole("status")).toHaveText("Ya llevas 40. Quita una para agregar otra.");
+  await expect(dialog.locator(".cata-wheel-full")).toHaveText("Ya llevas 40. Quita una para agregar otra.");
+  await expect(dialog.locator(".cata-wheel-full")).toBeVisible();
+  expect(await guest.evaluate(() => document.scrollingElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await guest.waitForTimeout(1000);
+  expect(statuses).not.toContain(422);
+  await expect(guest.getByRole("button", { name: /^Quitar / })).toHaveCount(40);
+  await guest.context().close();
+});
+
+test("an old cata still shows its list of words", async ({ page, browser }) => {
+  const { code, h } = await openCata(page, "Cata de la lista");
+  const guest = await joinAs(browser, code, "Ana");
+  await h.abrirCafe(1);
+  await expect(guest.getByRole("button", { name: "chocolate", exact: true })).toBeVisible();
+  await expect(tile(guest, "Afrutado")).toHaveCount(0);
+  await expect(guest.getByText("Toca todo lo que encuentres. No hay respuestas malas.")).toBeVisible();
+  await guest.context().close();
 });

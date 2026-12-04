@@ -16,7 +16,7 @@ import { coffeeLocked, coffeeOpen, guestScreen, onlyYours, ownNote, reconcile, l
 import { createSaveQueue } from "../src/cata/save-queue.js";
 import { answeredBy, barsFor, beansFor, echoedInNotes, finaleParts, roomKeyOf, roomScreen, roomKey, peopleInside, readyCount, sawTheChange } from "../src/cata/room-logic.js";
 import { qrModules } from "../src/cata/qr.js";
-import { STEPS, DONE, firstStep } from "../src/cata/sheet-steps.js";
+import { STEPS, DONE, firstStep, stepsFor } from "../src/cata/sheet-steps.js";
 import { runBeats, shownBeat, watchReducedMotion } from "../src/cata/motion.js";
 import { nightLines } from "../src/cata/night.js";
 import { entryOf, labelOf, fillOf, known, cupWedges, cupText, familyBars, saidWords } from "../src/cata/wheel-logic.js";
@@ -77,12 +77,18 @@ test("a guest who is done comes back to the done screen", () => {
   assert.equal(firstStep(EMPTY), 0);
 });
 
+test("the wheel step sits on cream, the others keep their ground", () => {
+  assert.deepEqual([stepsFor("rueda")[0].ground, stepsFor("rueda")[0].ink], ["crema-de-papel", "cafe-de-origen"]);
+  assert.deepEqual(stepsFor("lista"), STEPS);
+  assert.deepEqual(stepsFor("rueda").slice(1), STEPS.slice(1));
+});
+
 test("step colours are approved pairs", async () => {
   globalThis.window = globalThis;
   globalThis.React = (await import("react")).default;
   await import("../../../guates-design-system/components/bundle.js");
   const approved = (ground, ink) => window.Guates.textPairs[ground].some((p) => p.ink === ink);
-  for (const step of STEPS) assert.ok(approved(step.ground, step.ink), `${step.key}: ${step.ground} / ${step.ink}`);
+  for (const step of [...STEPS, ...stepsFor("rueda")]) assert.ok(approved(step.ground, step.ink), `${step.key}: ${step.ground} / ${step.ink}`);
   assert.ok(approved(DONE.ground, DONE.ink), `done: ${DONE.ground} / ${DONE.ink}`);
   assert.ok(approved(DONE.ground, DONE.accent), `done: ${DONE.ground} / ${DONE.accent}`);
 });

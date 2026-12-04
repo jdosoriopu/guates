@@ -19,3 +19,191 @@ button.cata-flavour {
   display: block;
   flex: none;
 }
+
+/* Step 1 on the wheel: nine family tiles, the cup tray, and one sheet per family. */
+.cata-wheel-families {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.cata-wheel-family {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  min-height: 84px;
+  padding: var(--space-2) 10px;
+  border: 1.5px solid var(--cafe-de-origen);
+  border-radius: var(--radius-lg);
+  font: 700 15px/19px var(--font-slab);
+  text-align: left;
+  hyphens: auto;
+  overflow-wrap: break-word;
+  cursor: pointer;
+}
+.cata-wheel-count {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1.5px solid var(--cafe-de-origen);
+  border-radius: var(--radius-pill);
+  background: var(--crema-de-papel);
+  color: var(--cafe-de-origen);
+  font: 700 13px/21px var(--font-sans);
+  text-align: center;
+}
+
+.cata-wheel-tray {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 88px;
+  max-height: 132px;
+  margin-top: var(--space-4);
+  padding: var(--space-2) 0;
+  border-top: 2px solid var(--cafe-de-origen);
+  overflow: hidden;
+}
+.cata-wheel-tray-side {
+  flex: 1;
+  min-width: 0;
+}
+.cata-wheel-tray-title {
+  margin: 0 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  font: 500 13px/18px var(--font-sans);
+}
+.cata-wheel-tray-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 92px;
+  padding: 4px;
+  overflow-y: auto;
+}
+.cata-wheel-empty {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+button.cata-wheel-pill {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 4px 10px;
+  font: 700 14px/20px var(--font-slab);
+  overflow-wrap: anywhere;
+}
+.cata-wheel-cross,
+.cata-wheel-check {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.cata-wheel-credit {
+  margin: var(--space-4) 0 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.cata-wheel-layer {
+  --step-ground: var(--crema-de-papel);
+  --step-ink: var(--cafe-de-origen);
+  --focus-ring: 0 0 0 2px var(--crema-de-papel), 0 0 0 4px var(--cafe-de-origen);
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  color: var(--cafe-de-origen);
+}
+.cata-wheel-scrim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--cafe-de-origen) 60%, transparent);
+}
+.cata-wheel-sheet {
+  position: absolute;
+  top: 56px;
+  bottom: 0;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 40rem);
+  transform: translateX(-50%);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--crema-de-papel);
+  overflow: hidden;
+  animation: cata-wheel-rise var(--cata-step, 400ms) cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes cata-wheel-rise {
+  from {
+    translate: 0 48px;
+    opacity: 0;
+  }
+}
+.cata-wheel-sheet-head {
+  margin: 0;
+  padding: 14px var(--space-4);
+  border-bottom: 1.5px solid var(--cafe-de-origen);
+  font: 700 22px/28px var(--font-slab);
+}
+.cata-wheel-sheet-head:focus-visible {
+  box-shadow: inset 0 0 0 3px var(--cafe-de-origen);
+}
+.cata-wheel-sheet-body {
+  flex: 1;
+  padding: 14px var(--space-4);
+  overflow-y: auto;
+}
+.cata-wheel-group {
+  margin-top: var(--space-4);
+}
+.cata-wheel-group-label {
+  margin: 0 0 var(--space-2);
+  font: 500 13px/18px var(--font-sans);
+}
+.cata-wheel-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 4px;
+}
+button.cata-wheel-chip {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.cata-wheel-chip-text {
+  display: flex;
+  flex-direction: column;
+}
+.cata-wheel-note {
+  font: 400 13px/16px var(--font-sans);
+}
+.cata-wheel-chip[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--crema-de-papel), 0 0 0 4px var(--cafe-de-origen);
+  font-weight: 700;
+}
+.cata-wheel-chip[aria-pressed="true"]:focus-visible {
+  box-shadow: 0 0 0 2px var(--crema-de-papel), 0 0 0 4px var(--cafe-de-origen), 0 0 0 6px var(--crema-de-papel), 0 0 0 8px var(--cafe-de-origen);
+}
+.cata-wheel-chip[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+.cata-wheel-sheet-foot {
+  display: flex;
+  flex-direction: column;
+  padding: 10px var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  border-top: 1.5px solid var(--cafe-de-origen);
+}
+.cata-wheel-full {
+  margin: 0 0 var(--space-2);
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cata-wheel-sheet {
+    animation: none;
+  }
+}
