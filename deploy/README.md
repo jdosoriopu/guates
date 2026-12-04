@@ -20,7 +20,15 @@ The tasting companion ships inside the store: same service, same `store.db`, no 
 - Guests open `https://guatescoffeeroasters.co/cata/<código>` (the dashboard shows the code and its QR).
 - The room screen link, `/cata/<código>/pantalla#k=<llave>`, is in the dashboard under *Pantalla de la sala*. The key sits in the fragment, which the browser never sends, and the screen asks for its feed with the key in an `Authorization` header. So the key reaches neither the store's log nor nginx's access log (its default format records the request line, not that header). The page also drops `k` from its address once loaded.
 - Data lives in the `cata_*` tables of `store.db`, so the daily `backup.sh` snapshot covers it.
-- Deploying during an event restarts the service for a few seconds. Phones and the room screen keep polling and catch up when it answers again; an answer typed meanwhile stays on the phone and is sent on the next try.
+- A deploy restarts the service for a few seconds. Phones and the room screen keep polling and catch up when it answers again; an answer typed meanwhile stays on the phone and is sent on the next try. That only holds when the deploy does not change what the pages expect from the server: see below.
+
+### Deploying with a cata in progress
+
+The two-tap reveal (the room's answers first, then who it was) added the coffee state `recuento`. A phone or room screen still running the page it loaded before the deploy does not know that state: after the host's first tap such a phone keeps showing an editable sheet whose changes no longer save, and the room stays on "Probando…". Nothing is lost (the edits stay on the phone and are flagged at the reveal), but the guests are invited to change answers that will not count.
+
+- Do not deploy this change while any cata is `abierta`. Check the dashboard's *Catas* list first.
+- After deploying, before the next cata starts, the host reloads the dashboard, the room screen is reloaded, and every guest reloads the cata page (or opens it fresh from the QR).
+- The same rule applies to any later deploy that adds a coffee or session state.
 
 ## Mode safety and the go-live checklist
 
