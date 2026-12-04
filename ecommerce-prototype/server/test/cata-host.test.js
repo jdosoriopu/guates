@@ -21,7 +21,7 @@ async function setup({ fixture } = {}) {
   const login = await app.inject({ method: "POST", url: "/api/equipo/login", payload: { email: EMAIL, password: PASSWORD } });
   const cookie = `${login.cookies[0].name}=${login.cookies[0].value}`;
   const api = (method, url, payload) => app.inject({ method, url: `/api/equipo${url}`, payload, headers: { cookie } });
-  const create = async (name = "Cata de diciembre") => (await api("POST", "/catas", { name })).json();
+  const create = async (name = "Cata de diciembre", vocabulary = "lista") => (await api("POST", "/catas", { name, vocabulary })).json();
   const pulsoDown = () => {
     deps.pulso.getCatalog = async () => {
       throw new Error("Pulso caído");
@@ -47,11 +47,12 @@ test("tastingName drops the bag weight and calms shouting", () => {
 
 test("a new cata is a draft with the default words, a code and a room key", async () => {
   const s = await setup();
-  const res = await s.api("POST", "/catas", { name: "Cata de diciembre" });
+  const res = await s.api("POST", "/catas", { name: "Cata de diciembre", vocabulary: "lista" });
   assert.equal(res.statusCode, 201);
   const cata = res.json();
   assert.equal(cata.name, "Cata de diciembre");
   assert.equal(cata.status, "borrador");
+  assert.equal(cata.vocabulary, "lista");
   assert.deepEqual(cata.words, DEFAULT_WORDS);
   assert.match(cata.code, CODE);
   assert.ok(cata.roomKey.length >= 32);
@@ -218,7 +219,7 @@ test("an unrelated save does not rewrite a saved coffee's snapshot", async () =>
   assert.equal(fresh.coffees[0].process, "Lavado");
 });
 
-test("duplicate copies coffees and words into a new draft; delete removes everything", async () => {
+test("duplicate copies coffees into a new wheel draft; delete removes everything", async () => {
   const s = await setup();
   const { id } = await s.create();
   const original = (await s.api("PUT", `/catas/${id}`, draft({
@@ -240,7 +241,9 @@ test("duplicate copies coffees and words into a new draft; delete removes everyt
   assert.equal(copy.date, original.date);
   assert.equal(copy.place, original.place);
   assert.deepEqual(copy.coffees, original.coffees);
-  assert.deepEqual(copy.words, original.words);
+  // A copy moves to the wheel, whatever the original used.
+  assert.equal(copy.vocabulary, "rueda");
+  assert.deepEqual(copy.words, []);
   assert.equal((await s.api("POST", "/catas/999/duplicar")).statusCode, 404);
 
   assert.equal((await s.api("DELETE", `/catas/${id}`)).statusCode, 204);

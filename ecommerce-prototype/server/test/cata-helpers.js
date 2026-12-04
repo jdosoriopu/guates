@@ -9,7 +9,7 @@ const PASSWORD = "una-clave-larga-123";
 export const WORDS = ["chocolate", "panela", "miel", "flores", "nueces", "vino"];
 export const NOTES = "Jazmín y durazno en almíbar";
 
-export async function evening({ coffees = 2 } = {}) {
+export async function evening({ coffees = 2, vocabulary = "lista" } = {}) {
   const deps = makeDeps();
   const app = buildApp({ ...deps, orders: { list: () => [], detail: () => null }, now: deps.clock.now });
   setOwner(deps.db, EMAIL, PASSWORD);
@@ -17,7 +17,7 @@ export async function evening({ coffees = 2 } = {}) {
   const cookie = `${login.cookies[0].name}=${login.cookies[0].value}`;
   const api = (method, url, payload) => app.inject({ method, url: `/api/equipo${url}`, payload, headers: { cookie } });
 
-  const { id } = (await api("POST", "/catas", { name: "Cata de diciembre" })).json();
+  const { id } = (await api("POST", "/catas", { name: "Cata de diciembre", vocabulary })).json();
   const all = [
     { source: "catalogo", variantId: ELEGANTE, name: "Geisha Feria", guatesNotes: NOTES },
     { source: "otro", name: "Lote de prueba", contentKey: "perezoso" },

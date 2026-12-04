@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { CatalogUnavailable } from "./catalog.js";
+import { ENTRIES, MAX_PICKS } from "./cata-wheel.js";
 
 export const DEFAULT_WORDS = ["chocolate", "panela", "caramelo", "miel", "frutos rojos", "frutas tropicales", "cítricos", "flores", "nueces", "vainilla", "especias", "pan tostado", "hierbas frescas", "vino"];
 export const CONTENT_KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
@@ -147,12 +148,14 @@ export function nightFinale(coffees, words) {
   };
 }
 
-function parseAnswers(body, sessionWords) {
-  const allowed = new Set(sessionWords);
+function parseAnswers(body, session) {
+  const wheel = session.vocabulary === "rueda";
+  const allowed = wheel ? ENTRIES : new Set(JSON.parse(session.words));
   const words = body?.words ?? [];
   const text = body?.text ?? "";
   const done = body?.done ?? false;
   if (!Array.isArray(words) || !words.every((w) => allowed.has(w))) throw invalidAnswers();
+  if (wheel && new Set(words).size > MAX_PICKS) throw invalidAnswers();
   if (typeof text !== "string" || text.trim().length > MAX.text || typeof done !== "boolean") throw invalidAnswers();
   const scales = {};
   for (const k of SCALES) {
@@ -166,7 +169,7 @@ function parseAnswers(body, sessionWords) {
 const currentPosition = (coffees) =>
   coffees.find((c) => c.state === "abierto" || c.state === "recuento")?.position ?? coffees.filter((c) => c.state === "revelado").at(-1)?.position ?? null;
 
-export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.randomBytes }) {
+export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.randomBytes, legacyVocabulary = false }) {
   const stamp = () => new Date(now()).toISOString();
 
   function tx(fn) {
@@ -193,14 +196,16 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     return code;
   }
 
-  function insertSession({ name, date, place, words }) {
+  // A wheel session keeps an empty words list; the wheel itself is its vocabulary.
+  function insertSession({ name, date, place, vocabulary }) {
+    const words = vocabulary === "lista" ? DEFAULT_WORDS : [];
     const at = stamp();
     const roomKey = randomBytes(24).toString("base64url");
     for (let attempt = 0; ; attempt++) {
       try {
         const { lastInsertRowid } = db
-          .prepare("INSERT INTO cata_sessions (code, room_key, name, date_text, place_text, status, words, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'borrador', ?, 1, ?, ?)")
-          .run(newCode(), roomKey, name, date, place, JSON.stringify(words), at, at);
+          .prepare("INSERT INTO cata_sessions (code, room_key, name, date_text, place_text, status, vocabulary, words, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'borrador', ?, ?, 1, ?, ?)")
+          .run(newCode(), roomKey, name, date, place, vocabulary, JSON.stringify(words), at, at);
         return Number(lastInsertRowid);
       } catch (err) {
         const collision = /UNIQUE constraint failed: cata_sessions\.code/.test(err.message);
@@ -256,6 +261,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       status: s.status,
       code: s.code,
       roomKey: s.room_key,
+      vocabulary: s.vocabulary,
       words,
       version: s.version,
       current,
@@ -284,7 +290,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       name: sessionName(body?.name),
       date: optionalText(body?.date, MAX.date, `La fecha puede tener hasta ${MAX.date} caracteres.`),
       place: optionalText(body?.place, MAX.place, `El lugar puede tener hasta ${MAX.place} caracteres.`),
-      words: DEFAULT_WORDS,
+      vocabulary: legacyVocabulary && body?.vocabulary === "lista" ? "lista" : "rueda",
     });
     return detail(id);
   }
@@ -332,7 +338,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     const name = sessionName(body?.name);
     const date = optionalText(body?.date, MAX.date, `La fecha puede tener hasta ${MAX.date} caracteres.`);
     const place = optionalText(body?.place, MAX.place, `El lugar puede tener hasta ${MAX.place} caracteres.`);
-    const words = normalizeWords(body?.words);
+    const words = s.vocabulary === "rueda" ? JSON.parse(s.words) : normalizeWords(body?.words);
     const coffees = await resolveCoffees(s.id, body?.coffees);
 
     // The catalog read above can take a whole Pulso call; the session may have been opened or deleted meanwhile.
@@ -358,7 +364,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
         name: s.name.slice(0, MAX.sessionName - COPY_SUFFIX.length) + COPY_SUFFIX,
         date: s.date_text,
         place: s.place_text,
-        words: JSON.parse(s.words),
+        vocabulary: "rueda",
       });
       for (const c of coffeeRows(s.id)) {
         insertCoffee(newId, c.position, { source: c.source, categoryKey: c.category_key, contentKey: c.content_key, variantId: c.variant_id, name: c.name, process: c.process, guatesNotes: c.guates_notes });
@@ -437,7 +443,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
     );
     const state = {
       version: s.version,
-      session: { name: s.name, status: s.status, total: coffees.length, words },
+      session: { name: s.name, status: s.status, total: coffees.length, vocabulary: s.vocabulary, words },
       current: currentPosition(coffees),
       coffees: coffees.map((c) =>
         coffeeView(c, { finished: s.status === "terminada", answers: own.get(c.id) ?? null, reveal: (rc) => group(rc, words) }),
@@ -560,7 +566,7 @@ export function createCata({ db, catalog, now = Date.now, randomBytes = crypto.r
       const coffee = coffeeAt(s.id, position);
       if (coffee.state === "recuento" || coffee.state === "revelado") throw locked();
       if (coffee.state !== "abierto") throw notOpen();
-      const a = parseAnswers(body, JSON.parse(s.words));
+      const a = parseAnswers(body, s);
       const prev = db.prepare("SELECT done FROM cata_answers WHERE guest_id = ? AND coffee_id = ?").get(guest.id, coffee.id);
       db.prepare(
         `INSERT INTO cata_answers (guest_id, coffee_id, words, sweetness, acidity, body, liking, text, done, updated_at)

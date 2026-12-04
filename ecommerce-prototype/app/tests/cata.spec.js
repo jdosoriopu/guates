@@ -208,7 +208,7 @@ test("twenty-four long words still leave the action reachable", async ({ page, b
   await login(page);
   const words = Array.from({ length: 24 }, (_, i) => `fruta roja muy madura ${String(i + 1).padStart(2, "0")}`);
   for (const word of words) expect(word).toHaveLength(24);
-  const created = await (await page.request.post("/api/equipo/catas", { data: { name: "Cata de palabras largas" } })).json();
+  const created = await (await page.request.post("/api/equipo/catas", { data: { name: "Cata de palabras largas", vocabulary: "lista" } })).json();
   const saved = await page.request.put(`/api/equipo/catas/${created.id}`, {
     data: { name: "Cata de palabras largas", date: null, place: null, words, coffees: [ELEGANTE] },
   });
@@ -479,7 +479,7 @@ test("a full reveal fits the room screen without scrolling", async ({ page, brow
   const notes = "Notas de Guates al límite: ".padEnd(280, " jazmín, miel de caña, mandarina y un final largo de cacao");
   const longName = "Nombre de catación tan largo como lo permite la ficha ".padEnd(60, "x");
   const unbroken = "Supercalifragilisticoespialidoso".padEnd(60, "x");
-  const created = await (await page.request.post("/api/equipo/catas", { data: { name: "Cata completa" } })).json();
+  const created = await (await page.request.post("/api/equipo/catas", { data: { name: "Cata completa", vocabulary: "lista" } })).json();
   const saved = await page.request.put(`/api/equipo/catas/${created.id}`, {
     data: {
       name: "Cata completa".padEnd(80, " de la sabana"),
@@ -531,6 +531,10 @@ const group = (page, name) => page.getByRole("group", { name, exact: true });
 
 test("the host sets up and runs a cata from the dashboard", async ({ page, browser }) => {
   await login(page);
+  // Keeps this spec on the old word list; the wheel's set-up has its own spec (Task 9).
+  await page.route("**/api/equipo/catas", (route) =>
+    route.request().method() === "POST" ? route.continue({ postData: { ...route.request().postDataJSON(), vocabulary: "lista" } }) : route.continue(),
+  );
   await page.getByRole("navigation", { name: "Tablero" }).getByRole("link", { name: "Catas" }).click();
   await expect(heading(page)).toHaveText("Catas");
   await page.getByRole("button", { name: "Nueva cata" }).click();
@@ -699,7 +703,7 @@ test("an open cata cannot be edited", async ({ page }) => {
 
 test("a slow save locks the draft until the server answers", async ({ page }) => {
   await login(page);
-  const created = await (await page.request.post("/api/equipo/catas", { data: { name: "Cata lenta" } })).json();
+  const created = await (await page.request.post("/api/equipo/catas", { data: { name: "Cata lenta", vocabulary: "lista" } })).json();
   let release;
   const held = new Promise((resolve) => (release = resolve));
   await page.route(`**/api/equipo/catas/${created.id}`, async (route) => {

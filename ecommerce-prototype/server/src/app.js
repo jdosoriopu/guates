@@ -56,7 +56,7 @@ function loggerOptions(logger) {
 }
 
 export function buildApp(baseDeps) {
-  const deps = { ...baseDeps, cata: baseDeps.cata ?? createCata({ db: baseDeps.db, catalog: baseDeps.catalog, now: baseDeps.now }) };
+  const deps = { ...baseDeps, cata: baseDeps.cata ?? createCata({ db: baseDeps.db, catalog: baseDeps.catalog, now: baseDeps.now, legacyVocabulary: baseDeps.config.env === "test" }) };
   const app = Fastify({ logger: loggerOptions(deps.logger), trustProxy: deps.config.trustProxy ? "127.0.0.1" : false });
   app.decorate("deps", deps);
 

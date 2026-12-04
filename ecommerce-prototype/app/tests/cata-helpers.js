@@ -19,8 +19,8 @@ async function call(page, method, path, data) {
   return res.status() === 204 ? null : res.json();
 }
 
-export async function createCata(page, { name, coffees }) {
-  const created = await call(page, "POST", "", { name });
+export async function createCata(page, { name, coffees, vocabulary = "lista" }) {
+  const created = await call(page, "POST", "", { name, vocabulary });
   await call(page, "PUT", `/${created.id}`, { name, date: null, place: null, words: created.words, coffees });
   return { id: created.id, code: created.code, roomKey: created.roomKey };
 }

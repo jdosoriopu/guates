@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { WHEEL, ENTRIES, byWheelOrder, mostPrecise, inkOn, MAX_PICKS } from "../src/cata-wheel.js";
+import { createCata } from "../src/cata.js";
+import { evening, opened } from "./cata-helpers.js";
+import { makeDeps } from "./helpers.js";
+import { buildApp } from "../src/app.js";
 
 const luminance = (hex) => {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -87,4 +91,88 @@ test("technical words carry an explanation", () => {
 
 test("a guest may pick up to 40 words per coffee", () => {
   assert.equal(MAX_PICKS, 40);
+});
+
+test("a new cata uses the wheel, and so does a copy of an old one", async () => {
+  const e = await evening({ vocabulary: "rueda" });
+  const d = (await e.api("GET", `/catas/${e.id}`)).json();
+  assert.equal(d.vocabulary, "rueda");
+  assert.deepEqual(d.words, []);
+  const old = await evening();
+  assert.equal((await old.api("GET", `/catas/${old.id}`)).json().vocabulary, "lista");
+  const res = await old.api("POST", `/catas/${old.id}/duplicar`);
+  assert.equal(res.statusCode, 201);
+  const copy = res.json();
+  assert.equal(copy.vocabulary, "rueda");
+  assert.deepEqual(copy.words, []);
+});
+
+test("production ignores a requested vocabulary", () => {
+  const { db, catalog, clock } = makeDeps();
+  const cata = createCata({ db, catalog, now: clock.now });
+  const made = cata.create({ name: "x", vocabulary: "lista" });
+  assert.equal(made.vocabulary, "rueda");
+  assert.deepEqual(made.words, []);
+});
+
+test("only a test server honours a requested vocabulary", () => {
+  for (const [env, expected] of [["production", "rueda"], ["development", "rueda"], ["test", "lista"]]) {
+    const deps = makeDeps({ config: { env } });
+    const app = buildApp({ ...deps, orders: { list: () => [], detail: () => null }, now: deps.clock.now });
+    assert.equal(app.deps.cata.create({ name: "x", vocabulary: "lista" }).vocabulary, expected, env);
+  }
+});
+
+test("a wheel draft saves with or without a words list and stays on the wheel", async () => {
+  const e = await evening({ vocabulary: "rueda" });
+  const coffees = [{ source: "otro", name: "Lote de prueba", contentKey: "perezoso" }];
+  const withWords = await e.api("PUT", `/catas/${e.id}`, { name: "Cata", words: ["chocolate"], coffees });
+  assert.equal(withWords.statusCode, 200);
+  assert.equal(withWords.json().vocabulary, "rueda");
+  assert.deepEqual(withWords.json().words, []);
+  const without = await e.api("PUT", `/catas/${e.id}`, { name: "Cata", coffees });
+  assert.equal(without.statusCode, 200);
+  assert.equal(without.json().vocabulary, "rueda");
+  assert.deepEqual(without.json().words, []);
+});
+
+const tasting = async (vocabulary) => {
+  const e = await opened({ vocabulary });
+  const { token } = (await e.join("Ana")).json();
+  assert.equal((await e.api("POST", `/catas/${e.id}/cafes/1/abrir`)).statusCode, 200);
+  const words = async () => (await e.state(token)).json().coffees[0].answers?.words;
+  return { e, token, words };
+};
+
+test("wheel answers accept ids at any depth and refuse anything else", async () => {
+  const { e, token, words } = await tasting("rueda");
+  const ok = ["afrutado", "afrutado/bayas", "afrutado/bayas/mora"];
+  assert.equal((await e.answer(token, 1, { words: ok })).statusCode, 200);
+  assert.deepEqual(await words(), ok);
+
+  for (const bad of [["mora"], ["dulce/dulce-general"], ["chocolate"], [7]]) {
+    const res = await e.answer(token, 1, { words: bad });
+    assert.equal(res.statusCode, 422, JSON.stringify(bad));
+    assert.equal(res.json().code, "invalid_answers");
+  }
+  assert.deepEqual(await words(), ok);
+
+  const ids = [...ENTRIES.keys()];
+  assert.equal((await e.answer(token, 1, { words: ids.slice(0, MAX_PICKS) })).statusCode, 200);
+  assert.deepEqual(await words(), ids.slice(0, MAX_PICKS));
+  const tooMany = await e.answer(token, 1, { words: ids.slice(0, MAX_PICKS + 1) });
+  assert.equal(tooMany.statusCode, 422);
+  assert.equal(tooMany.json().code, "invalid_answers");
+
+  assert.equal((await e.answer(token, 1, { words: ["afrutado", "afrutado"] })).statusCode, 200);
+  assert.deepEqual(await words(), ["afrutado"]);
+});
+
+test("a list cata still refuses a wheel id", async () => {
+  const { e, token, words } = await tasting("lista");
+  const res = await e.answer(token, 1, { words: ["afrutado"] });
+  assert.equal(res.statusCode, 422);
+  assert.equal(res.json().code, "invalid_answers");
+  assert.equal((await e.answer(token, 1, { words: ["chocolate"] })).statusCode, 200);
+  assert.deepEqual(await words(), ["chocolate"]);
 });

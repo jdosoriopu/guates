@@ -170,6 +170,7 @@ const MIGRATIONS = [
   // Group pictures and done counts read answers by coffee; the primary key starts with the guest.
   `CREATE INDEX cata_answers_coffee ON cata_answers(coffee_id);`,
   `ALTER TABLE cata_coffees ADD COLUMN counted_at TEXT;`,
+  `ALTER TABLE cata_sessions ADD COLUMN vocabulary TEXT NOT NULL DEFAULT 'lista';`,
 ];
 
 // Seeds run only on empty tables so owner edits are never overwritten.

@@ -28,7 +28,7 @@ const wompi = createWompi({ config, fetch });
 const mailer = createMailer({ config, fetch });
 const notify = createNotifier({ channels: [pushChannel({ db, vapid: config.vapid, webpush }), emailChannel({ db, mailer, config })] });
 const orders = createOrders({ db, catalog, pulso, wompi, notify, mailer, config });
-const cata = createCata({ db, catalog });
+const cata = createCata({ db, catalog, legacyVocabulary: config.env === "test" });
 const app = buildApp({ config, db, pulso, catalog, orders, wompi, cata, logger: true });
 app.log.info(describeMode(config));
 setInterval(() => orders.reconcile().catch((err) => app.log.error(err, "reconcile failed")), 5 * 60_000).unref();
