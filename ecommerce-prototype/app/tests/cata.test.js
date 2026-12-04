@@ -1209,6 +1209,19 @@ test("the night's lines name two variants of one brand apart, and leave out what
   assert.deepEqual(nightLines(undefined), []);
 });
 
+test("the night's line names the family and its word", () => {
+  const base = { favourite: [], word: null, surprises: ["otros/quimico/zorrillo"] };
+  assert.deepEqual(nightLines({ ...base, family: { id: "afrutado", count: 5, word: "afrutado/bayas/mora" } }), ["La palabra de la noche: afrutado, sobre todo mora", "Las sorpresas: zorrillo"]);
+  assert.deepEqual(nightLines({ ...base, surprises: [], family: { id: "afrutado", count: 5, word: null } }), ["La palabra de la noche: afrutado"]);
+  assert.deepEqual(nightLines({ ...base, surprises: [], family: null }), []);
+});
+
+test("a wheel word is shared when someone else picked the same entry", () => {
+  const group = { words: [{ word: "afrutado/bayas/mora", count: 2 }, { word: "dulce", count: 1 }], surprises: [] };
+  const shared = sharedWith({ words: ["afrutado/bayas/mora", "dulce"] }, group);
+  assert.deepEqual([shared("afrutado/bayas/mora"), shared("dulce")], [true, false]);
+});
+
 test("the first answer asked for after the tab was hidden is marked as missed, and only that one", async () => {
   const env = fakeEnv();
   const seen = [];

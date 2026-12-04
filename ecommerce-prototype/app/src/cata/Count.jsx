@@ -1,5 +1,6 @@
 import React, { forwardRef } from "react";
 import { onlyYours } from "./guest-logic.js";
+import { labelOf } from "./wheel-logic.js";
 import { GroupPicture } from "./GroupPicture.jsx";
 import { Own } from "./RevealCard.jsx";
 import { beatClass, useBeats } from "./motion.js";
@@ -20,7 +21,7 @@ export const Count = forwardRef(function Count({ group, own }, headingRef) {
         <Own own={own} group={group} level={1} />
         {yours.map((word) => (
           <p key={word} className="cata-count-only">
-            Solo tú encontraste {word}.
+            Solo tú encontraste {group.vocabulary === "rueda" ? labelOf(word) : word}.
           </p>
         ))}
       </div>

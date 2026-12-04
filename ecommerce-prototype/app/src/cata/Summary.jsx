@@ -15,7 +15,7 @@ function NightLines({ finale }) {
   );
 }
 
-export const Summary = forwardRef(function Summary({ name, coffees, ownFor, finale }, headingRef) {
+export const Summary = forwardRef(function Summary({ name, vocabulary, coffees, ownFor, finale }, headingRef) {
   return (
     <section className="cata-summary">
       <h1 ref={headingRef} tabIndex={-1} className="cata-h1">
@@ -32,6 +32,7 @@ export const Summary = forwardRef(function Summary({ name, coffees, ownFor, fina
             position={c.position}
             identity={c.identity}
             group={c.group}
+            vocabulary={vocabulary}
             own={revealed || (own && hasContent(own)) ? own : undefined}
           >
             {!revealed && <p className="cata-reveal-part">No alcanzó a revelarse.</p>}

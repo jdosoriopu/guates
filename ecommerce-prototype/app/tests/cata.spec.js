@@ -1597,3 +1597,90 @@ test("an old cata still shows its list of words", async ({ page, browser }) => {
   await expect(guest.getByText("Toca todo lo que encuentres. No hay respuestas malas.")).toBeVisible();
   await guest.context().close();
 });
+
+const CAFE_DE_ORIGEN = "rgb(98, 69, 50)";
+
+test("the phone's reveal shows the families in colour and the guest's own cup", async ({ page, browser }) => {
+  await login(page);
+  const cata = await createCata(page, { name: "Cata de la rueda revelada", coffees: [ELEGANTE, SORPRESA], vocabulary: "rueda" });
+  const h = host(page, cata.id);
+  await h.abrir();
+  const guests = [await joinAs(browser, cata.code, "Ana"), await joinAs(browser, cata.code, "Beto"), await joinAs(browser, cata.code, "Carla")];
+  await h.abrirCafe(1);
+  const picks = [["afrutado/bayas/mora"], ["afrutado", "afrutado/bayas/mora", "dulce/azucar-morena/miel"], ["otros/quimico/zorrillo"]];
+  for (const [i, guest] of guests.entries()) {
+    await expect(heading(guest)).toHaveText("Café 1 de 2");
+    const { token } = await guest.evaluate((k) => JSON.parse(localStorage.getItem(k)), `guates.cata.${cata.code}`);
+    const saved = await guest.request.put(`/api/cata/${cata.code}/answers/1`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { words: picks[i], sweetness: 3, acidity: null, body: null, liking: 4, text: "", done: false },
+    });
+    expect(saved.ok(), await saved.text()).toBe(true);
+    await guest.reload();
+  }
+  const beto = guests[1];
+  await expect(cup(beto, "Tu taza: mora, miel")).toBeAttached();
+
+  await h.recuento(1);
+  await expect(guests[2].getByText("Solo tú encontraste zorrillo.", { exact: true })).toBeVisible();
+  await h.revelar(1);
+  await expect(heading(beto)).toHaveText("Café 1 era…");
+  const grupo = beto.getByRole("region", { name: "Lo que encontró el grupo (3 personas)" });
+  const bar = (family) => grupo.locator(".cata-bars > li").filter({ has: beto.getByText(family, { exact: true }) });
+  await expect(bar("Afrutado").locator(".cata-bar-count")).toHaveText("2");
+  await expect(bar("Afrutado")).toContainText("mora 2");
+  await expect(bar("Dulce").locator(".cata-bar-count")).toHaveText("1");
+  await expect(bar("Otros").locator(".cata-bar-count")).toHaveText("1");
+  await expect(bar("Otros")).toContainText("zorrillo 1");
+  // The fill wears the family's colour and keeps the dark border.
+  const fill = await bar("Afrutado").locator(".cata-bar > span").evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { background: s.backgroundColor, border: s.borderTopColor, width: el.getBoundingClientRect().width, track: el.parentElement.getBoundingClientRect().width };
+  });
+  const afrutado = WHEEL.find((f) => f.id === "afrutado").color;
+  const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+  expect(fill.background).toBe(rgb(afrutado));
+  expect(fill.border).toBe(CAFE_DE_ORIGEN);
+  expect(fill.width / fill.track).toBeCloseTo(2 / 3, 1);
+  await expect(grupo.locator(".cata-bar-word")).toHaveText(["Afrutado", "Dulce", "Otros"]);
+
+  const surprises = grupo.locator(".cata-surprises");
+  await expect(surprises.getByRole("heading", { name: "Solo una persona encontró…" })).toBeVisible();
+  await expect(surprises.getByRole("listitem")).toHaveText(["miel", "zorrillo"]);
+  await expect(surprises.locator(".cata-flavour")).toHaveCount(2);
+  await expect(grupo).not.toContainText("otros/quimico");
+
+  const own = beto.getByRole("region", { name: "Lo que encontraste tú" });
+  await expect(own.getByRole("img", { name: "Tu taza: mora, miel", exact: true })).toBeVisible();
+  const ownWords = own.locator(".cata-own-flavours > li");
+  await expect(ownWords).toHaveCount(2);
+  await expect(ownWords.nth(0)).toHaveText("mora (también lo encontró el grupo)");
+  await expect(ownWords.nth(0)).toHaveClass(/is-shared/);
+  await expect(ownWords.nth(1)).toHaveText("miel");
+  await expect(ownWords.nth(1)).not.toHaveClass(/is-shared/);
+  await expect(own).not.toContainText("afrutado");
+  for (const pill of await own.locator(".cata-flavour").all()) await expect(pill).toHaveCSS("border-top-color", CAFE_DE_ORIGEN);
+
+  // The second coffee is never revealed: Beto's cup still shows in the summary, without a group to read the vocabulary from.
+  await h.abrirCafe(2);
+  await expect(heading(beto)).toHaveText("Café 2 de 2");
+  const { token } = await beto.evaluate((k) => JSON.parse(localStorage.getItem(k)), `guates.cata.${cata.code}`);
+  const second = await beto.request.put(`/api/cata/${cata.code}/answers/2`, {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { words: ["floral/flores/jazmin"], sweetness: null, acidity: null, body: null, liking: null, text: "", done: false },
+  });
+  expect(second.ok(), await second.text()).toBe(true);
+  await beto.reload();
+  await expect(cup(beto, "Tu taza: jazmín")).toBeAttached();
+
+  await h.terminar();
+  await expect(heading(beto)).toHaveText("Tu cata");
+  const unrevealed = beto.getByRole("article", { name: "Café 2 era…" });
+  await expect(unrevealed).toContainText("No alcanzó a revelarse.");
+  await expect(unrevealed.getByRole("img", { name: "Tu taza: jazmín", exact: true })).toBeVisible();
+  await expect(unrevealed.locator(".cata-own-flavours > li")).toHaveText(["jazmín"]);
+  await expect(beto.getByRole("article", { name: "Café 1 era…" }).locator(".cata-own-flavours > li")).toHaveText(["mora (también lo encontró el grupo)", "miel"]);
+  await expect(beto.getByText("La palabra de la noche: afrutado, sobre todo mora", { exact: true })).toBeVisible();
+  await expect(beto.getByText("Las sorpresas: miel, zorrillo", { exact: true })).toBeVisible();
+  for (const guest of guests) await guest.context().close();
+});

@@ -2,13 +2,17 @@ import React, { forwardRef, useId } from "react";
 import { BODY, revealText } from "./coffees.js";
 import { hasContent } from "./drafts.js";
 import { ownNote, sharedWith } from "./guest-logic.js";
+import { mostPrecise } from "../../generated/cata-wheel.js";
+import { Cup } from "./Cup.jsx";
+import { Flavour } from "./Flavour.jsx";
+import { labelOf } from "./wheel-logic.js";
 import { GroupPicture, Region, SCALES } from "./GroupPicture.jsx";
 import { Illustration } from "./Illustration.jsx";
 import { processNote } from "./process.js";
 import "./shared.css";
 import "./reveal.css";
 
-export function Own({ own, group, level }) {
+export function Own({ own, group, vocabulary, level }) {
   if (!own || !(hasContent(own) || own.counted)) {
     return (
       <Region level={level} title="Lo que encontraste tú">
@@ -18,17 +22,35 @@ export function Own({ own, group, level }) {
   }
   const shared = sharedWith(own, group);
   const note = ownNote(own);
+  const wheel = (group?.vocabulary ?? vocabulary) === "rueda";
+  const picks = wheel ? mostPrecise(own.words) : [];
   return (
     <Region level={level} title="Lo que encontraste tú">
-      {own.words.length > 0 && (
-        <ul className="cata-own-words">
-          {own.words.map((word) => (
-            <li key={word} className={shared(word) ? "is-shared" : undefined}>
-              {word}
-              {shared(word) && <span className="cata-sr"> (también lo encontró el grupo)</span>}
-            </li>
-          ))}
-        </ul>
+      {wheel ? (
+        <div className="cata-own-cup">
+          <Cup ids={own.words} size={72} />
+          {picks.length > 0 && (
+            <ul className="cata-own-flavours">
+              {picks.map((id) => (
+                <Flavour key={id} id={id} as="li" className={shared(id) ? "is-shared" : undefined}>
+                  {labelOf(id)}
+                  {shared(id) && <span className="cata-sr"> (también lo encontró el grupo)</span>}
+                </Flavour>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        own.words.length > 0 && (
+          <ul className="cata-own-words">
+            {own.words.map((word) => (
+              <li key={word} className={shared(word) ? "is-shared" : undefined}>
+                {word}
+                {shared(word) && <span className="cata-sr"> (también lo encontró el grupo)</span>}
+              </li>
+            ))}
+          </ul>
+        )
       )}
       <dl className="cata-averages">
         {SCALES.filter(([k]) => own[k] != null).map(([k, label]) => (
@@ -50,7 +72,7 @@ export function Own({ own, group, level }) {
   );
 }
 
-export const RevealCard = forwardRef(function RevealCard({ position, identity, group, own, level = 2, staged = false, kicker = `Café ${position} era…`, children }, headingRef) {
+export const RevealCard = forwardRef(function RevealCard({ position, identity, group, vocabulary, own, level = 2, staged = false, kicker = `Café ${position} era…`, children }, headingRef) {
   const headingId = useId();
   const { look, name, detail } = revealText(identity);
   const explained = processNote(identity.process);
@@ -75,7 +97,7 @@ export const RevealCard = forwardRef(function RevealCard({ position, identity, g
             <p className="cata-reveal-notes">{identity.guatesNotes}</p>
           </Region>
         )}
-        {own !== undefined && <Own own={own} group={group} level={level} />}
+        {own !== undefined && <Own own={own} group={group} vocabulary={vocabulary} level={level} />}
         {children}
       </div>
     </article>

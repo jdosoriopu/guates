@@ -1,5 +1,7 @@
 import React, { useId } from "react";
 import { decimal } from "./guest-logic.js";
+import { Flavour } from "./Flavour.jsx";
+import { entryOf, familyBars, fillOf, labelOf } from "./wheel-logic.js";
 import "./group-picture.css";
 
 export const SCALES = [
@@ -21,35 +23,70 @@ export function Region({ title, level, className = "", children }) {
   );
 }
 
+const width = (count, people) => `${(count / people) * 100}%`;
+
+function WordBars({ group }) {
+  if (group.words.length === 0) return null;
+  return (
+    <ul className="cata-bars">
+      {group.words.map(({ word, count }) => (
+        <li key={word}>
+          <span className="cata-bar-word">{word}</span>
+          <span className="cata-bar" aria-hidden="true">
+            <span style={{ width: width(count, group.people) }} />
+          </span>
+          <span className="cata-bar-count">{count}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function FamilyBars({ group }) {
+  const { shown } = familyBars(group, { limit: 9 });
+  if (shown.length === 0) return null;
+  return (
+    <ul className="cata-bars cata-bars--families">
+      {shown.map(({ id, count, words }) => (
+        <li key={id}>
+          <span className="cata-bar-word">{entryOf(id).name}</span>
+          <span className="cata-bar" aria-hidden="true">
+            <span style={{ width: width(count, group.people), background: fillOf(id).background }} />
+          </span>
+          <span className="cata-bar-count">{count}</span>
+          {words.length > 0 && <span className="cata-bar-top">{words.map((w) => `${labelOf(w.id)} ${w.count}`).join(", ")}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function GroupPicture({ group, level }) {
   if (group.people === 0) return <p className="cata-reveal-part">Nadie alcanzó a anotar este café.</p>;
   const Subheading = `h${level + 2}`;
+  const wheel = group.vocabulary === "rueda";
   return (
     <Region
       level={level}
       title={`Lo que encontró el grupo (${group.people} ${group.people === 1 ? "persona" : "personas"})`}
     >
-      {group.words.length > 0 && (
-        <ul className="cata-bars">
-          {group.words.map(({ word, count }) => (
-            <li key={word}>
-              <span className="cata-bar-word">{word}</span>
-              <span className="cata-bar" aria-hidden="true">
-                <span style={{ width: `${(count / group.people) * 100}%` }} />
-              </span>
-              <span className="cata-bar-count">{count}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {wheel ? <FamilyBars group={group} /> : <WordBars group={group} />}
       {group.surprises.length > 0 && (
         <div className="cata-surprises">
           <Subheading className="cata-surprises-title">Solo una persona encontró…</Subheading>
-          <ul className="cata-surprises-words">
-            {group.surprises.map((word) => (
-              <li key={word}>{word}</li>
-            ))}
-          </ul>
+          {wheel ? (
+            <ul className="cata-surprises-flavours">
+              {group.surprises.map((id) => (
+                <Flavour key={id} id={id} as="li" />
+              ))}
+            </ul>
+          ) : (
+            <ul className="cata-surprises-words">
+              {group.surprises.map((word) => (
+                <li key={word}>{word}</li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       <dl className="cata-averages">

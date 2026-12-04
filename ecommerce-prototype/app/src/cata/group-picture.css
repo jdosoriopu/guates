@@ -64,3 +64,27 @@
   padding: 0;
   font: 400 28px/1.2 var(--font-brush);
 }
+
+/* A wheel cata: one bar per family in its colour, its top words on a line beneath the name. */
+.cata-bars--families .cata-bar {
+  height: 16px;
+}
+.cata-bars--families .cata-bar span {
+  box-sizing: border-box;
+  min-width: 4px;
+  border: 1.5px solid var(--cafe-de-origen);
+  border-radius: var(--radius-sm);
+}
+.cata-bar-top {
+  grid-column: 1 / -1;
+  margin-top: -4px;
+  font-size: 14px;
+  line-height: 18px;
+}
+.cata-surprises-flavours {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+}
