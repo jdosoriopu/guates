@@ -257,6 +257,20 @@ test("the finale names the favourite, the word of the night and the surprises", 
   assert.deepEqual(nightFinale([], WORDS), { favourite: [], word: null, surprises: [] });
 });
 
+test("the finale keeps only the best-liked coffee, and has no favourite when nobody rated liking", () => {
+  const g = (liking, surprises = []) => ({ people: 3, liking, words: [], surprises });
+  const coffee = (position, group) => ({ position, identity: { name: `Café ${position}` }, group });
+  const f = nightFinale([coffee(1, g(3.4)), coffee(2, g(4.6)), coffee(3, g(null))], WORDS);
+  assert.deepEqual(f.favourite, [{ position: 2, identity: { name: "Café 2" }, liking: 4.6 }]);
+  assert.deepEqual(nightFinale([coffee(1, g(null)), coffee(2, g(null))], WORDS).favourite, []);
+});
+
+test("a word that surprised the room on two coffees is one surprise of the night", () => {
+  const g = (surprises) => ({ people: 3, liking: null, words: [], surprises });
+  const f = nightFinale([{ position: 1, identity: {}, group: g(["vino", "flores"]) }, { position: 2, identity: {}, group: g(["vino"]) }], WORDS);
+  assert.deepEqual(f.surprises, ["flores", "vino"]);
+});
+
 test("a cata finished before any reveal has an empty finale", async () => {
   const e = await opened();
   const { token } = (await e.join("Ana")).json();

@@ -221,6 +221,12 @@ test("twenty-four long words still leave the action reachable", async ({ page, b
   await join(guest, created.code, "Ana");
   await h.abrirCafe(1);
   await expect(guest.locator(".cata-chip")).toHaveCount(24);
+  // The last chip scrolls out from under the sticky footer and takes a real tap (Playwright fails the click if anything covers it).
+  const last = guest.getByRole("button", { name: words[23], exact: true });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await last.click();
+  await expect(last).toHaveAttribute("aria-pressed", "true");
   const action = guest.getByRole("button", { name: "Ahora, un sorbo" });
   await action.scrollIntoViewIfNeeded();
   await expect(action).toBeInViewport();
@@ -1339,4 +1345,47 @@ test("the done screen's heading is fully there the moment it takes the focus", a
   await guest.getByRole("button", { name: "Listo" }).click();
   expect(await guest.evaluate(() => window.__focused)).toEqual({ text: "Listo.", settled: true });
   await guest.context().close();
+});
+
+test("a phone without signal at the first tap keeps its edits, marked as not counted", async ({ page, browser }) => {
+  const { code, h } = await openCata(page, "Cata dormida");
+  const ana = await joinAs(browser, code, "Ana");
+  const beto = await joinAs(browser, code, "Beto");
+  await h.abrirCafe(1);
+  for (const phone of [ana, beto]) await expect(heading(phone)).toHaveText("Café 1 de 2");
+  // Ana's first word counts; Beto never gets anything through.
+  await ana.getByRole("button", { name: "miel" }).click();
+  await expect(ana.getByText("Guardado")).toBeVisible();
+  for (const phone of [ana, beto]) await phone.context().setOffline(true);
+  await fillSheet(ana, { words: ["panela"], text: "Lo escribí sin señal", done: false });
+  await fillSheet(beto, { words: ["chocolate"], done: false });
+  for (const phone of [ana, beto]) await expect(phone.getByText("Sin conexión, lo guardamos en tu teléfono")).toBeVisible();
+
+  await h.recuento(1);
+  for (const phone of [ana, beto]) await phone.context().setOffline(false);
+
+  const own = (phone) => phone.getByRole("region", { name: "Lo que encontraste tú" });
+  const grupo = (phone) => phone.getByRole("region", { name: "Lo que encontró el grupo (1 persona)" });
+  for (const view of ["al volver la señal", "después de recargar"]) {
+    for (const phone of [ana, beto]) await expect(heading(phone), view).toHaveText("Esto encontró la sala");
+    await expect(own(ana).getByRole("listitem").filter({ hasText: "miel" }), view).toHaveCount(1);
+    await expect(own(ana).getByRole("listitem").filter({ hasText: "panela" }), view).toHaveCount(1);
+    await expect(own(ana), view).toContainText("Lo escribí sin señal");
+    await expect(own(ana), view).toContainText("Tus últimos cambios no alcanzaron a entrar en el resultado del grupo.");
+    await expect(own(beto).getByRole("listitem").filter({ hasText: "chocolate" }), view).toHaveCount(1);
+    await expect(own(beto), view).toContainText("No alcanzó a entrar en el resultado del grupo.");
+    for (const phone of [ana, beto]) {
+      await expect(grupo(phone).getByRole("listitem").filter({ hasText: "miel" }), view).toContainText("1");
+      await expect(grupo(phone), view).not.toContainText("panela");
+      await expect(grupo(phone), view).not.toContainText("chocolate");
+    }
+    for (const phone of [ana, beto]) await phone.reload();
+  }
+
+  // The reveal keeps them too.
+  await h.revelar(1);
+  for (const phone of [ana, beto]) await expect(heading(phone)).toHaveText("Café 1 era…");
+  await expect(own(ana)).toContainText("Lo escribí sin señal");
+  await expect(own(beto).getByRole("listitem").filter({ hasText: "chocolate" })).toHaveCount(1);
+  for (const phone of [ana, beto]) await phone.context().close();
 });

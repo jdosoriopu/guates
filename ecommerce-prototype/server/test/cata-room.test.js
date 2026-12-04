@@ -120,6 +120,17 @@ test("a finished cata sends its finale to guests and to the room", async () => {
   assertHides(res.body, [NAME, TEXT]);
 });
 
+test("the room's feed for a cata finished before any reveal has an empty finale and no identity", async () => {
+  const e = await tasting();
+  assert.equal((await e.api("POST", `/catas/${e.id}/terminar`)).statusCode, 200);
+  const res = await room(e);
+  const body = res.json();
+  assert.equal(body.session.status, "terminada");
+  assert.deepEqual(body.finale, { favourite: [], word: null, surprises: [] });
+  assert.equal(body.reveal, null);
+  assertHides(res.body, [NAME, TEXT]);
+});
+
 test("a deleted session answers 404 to the room", async () => {
   const e = await opened();
   assert.equal((await room(e)).statusCode, 200);

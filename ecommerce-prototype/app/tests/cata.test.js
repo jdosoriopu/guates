@@ -1069,6 +1069,9 @@ test("onlyYours lists the guest's counted words that surprised the room", () => 
   const group = { people: 3, words: counted([["miel", 2], ["vino", 1]]), surprises: ["vino"] };
   assert.deepEqual(onlyYours({ ...EMPTY, words: ["miel", "vino"] }, group), ["vino"]);
   assert.deepEqual(onlyYours({ ...EMPTY, words: ["miel", "vino"], missed: true }, group), []);
+  // Partly counted: the word that counted is the guest's, a newer word that never reached the server is not.
+  const flores = { ...group, surprises: ["vino", "flores"] };
+  assert.deepEqual(onlyYours({ ...EMPTY, words: ["miel", "flores"], counted: { ...EMPTY, words: ["miel", "vino"] } }, flores), ["vino"]);
 });
 
 test("the room's bars leave the surprises out", () => {
@@ -1101,10 +1104,19 @@ test("beats play in order, and jump to the end when they should not play", () =>
 });
 
 test("stopping cancels the beats still to come", () => {
-  const cleared = [];
-  const stop = runBeats({ count: 3, gap: 500, play: true, reduced: false, onBeat: () => {}, setTimer: () => 7, clearTimer: (id) => cleared.push(id) });
+  const timers = new Map();
+  let nextId = 1;
+  const seen = [];
+  const setTimer = (fn) => (timers.set(nextId, fn), nextId++);
+  const clearTimer = (id) => timers.delete(id);
+  const runDue = () => [...timers].forEach(([id, fn]) => (timers.delete(id), fn()));
+  const stop = runBeats({ count: 3, gap: 500, play: true, reduced: false, onBeat: (n) => seen.push(n), setTimer, clearTimer });
+  runDue();
   stop();
-  assert.deepEqual(cleared, [7]);
+  runDue();
+  runDue();
+  assert.deepEqual(seen, [1, 2], "no beat comes after stop()");
+  assert.equal(timers.size, 0);
 });
 
 test("the hook shows the last beat at once when motion is reduced, even as the count changes", () => {
