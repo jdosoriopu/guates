@@ -1,6 +1,5 @@
 import React, { useId } from "react";
 import { decimal } from "./guest-logic.js";
-import { barsFor } from "./room-logic.js";
 
 export const SCALES = [
   ["sweetness", "Dulzor"],
@@ -21,20 +20,17 @@ export function Region({ title, level, className = "", children }) {
   );
 }
 
-export function GroupPicture({ group, level, size = "phone" }) {
+export function GroupPicture({ group, level }) {
   if (group.people === 0) return <p className="cata-reveal-part">Nadie alcanzó a anotar este café.</p>;
-  // The room screen is a presentation: only the most chosen words, so the whole picture fits without scrolling.
-  const { shown, more } = size === "room" ? barsFor(group) : { shown: group.words, more: 0 };
   const Subheading = `h${level + 2}`;
   return (
     <Region
       level={level}
-      className={`cata-group cata-group--${size}`}
       title={`Lo que encontró el grupo (${group.people} ${group.people === 1 ? "persona" : "personas"})`}
     >
-      {shown.length > 0 && (
+      {group.words.length > 0 && (
         <ul className="cata-bars">
-          {shown.map(({ word, count }) => (
+          {group.words.map(({ word, count }) => (
             <li key={word}>
               <span className="cata-bar-word">{word}</span>
               <span className="cata-bar" aria-hidden="true">
@@ -45,7 +41,6 @@ export function GroupPicture({ group, level, size = "phone" }) {
           ))}
         </ul>
       )}
-      {more > 0 && <p className="cata-bars-more">y {more} {more === 1 ? "palabra más" : "palabras más"}</p>}
       {group.surprises.length > 0 && (
         <div className="cata-surprises">
           <Subheading className="cata-surprises-title">Solo una persona encontró…</Subheading>

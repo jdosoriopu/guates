@@ -49,29 +49,34 @@ export function Own({ own, group, level }) {
   );
 }
 
-export const RevealCard = forwardRef(function RevealCard({ position, identity, group, own, size = "phone", level = 2, staged = false, children }, headingRef) {
-  const headingId = useId();
+// A branded coffee is shown by its Guates name, with the variant it was in the detail line.
+export function revealText(identity) {
   const look = coffeeLook(identity.contentKey);
   const branded = look.name != null;
   const detail = [branded ? identity.name : null, processLine(identity.process)].filter(Boolean).join(" · ");
-  // The room screen has no line to spare; every phone shows the explanation at the same moment.
-  const explained = size === "room" ? null : processNote(identity.process);
+  return { look, name: branded ? look.name : identity.name, detail };
+}
+
+export const RevealCard = forwardRef(function RevealCard({ position, identity, group, own, level = 2, staged = false, children }, headingRef) {
+  const headingId = useId();
+  const { look, name, detail } = revealText(identity);
+  const explained = processNote(identity.process);
   const Heading = `h${level}`;
 
   return (
-    <article className={`cata-reveal cata-reveal--${size}${staged ? " cata-reveal--staged" : ""}`} aria-labelledby={headingId}>
+    <article className={`cata-reveal${staged ? " cata-reveal--staged" : ""}`} aria-labelledby={headingId}>
       <div className="cata-reveal-band" style={{ background: `var(--${look.tone})`, color: `var(--${look.ink})` }}>
         <Heading id={headingId} ref={headingRef} tabIndex={-1} className="cata-reveal-kicker">
           Café {position} era…
         </Heading>
-        <Illustration name={look.art} color={look.artInk} size={size === "room" ? "min(240px, 20vh)" : 140} title={branded ? look.name : identity.name} />
-        <p className="cata-reveal-name">{branded ? look.name : identity.name}</p>
+        <Illustration name={look.art} color={look.artInk} size={140} title={name} />
+        <p className="cata-reveal-name">{name}</p>
         {look.personality && <p className="cata-reveal-personality">{look.personality}</p>}
       </div>
       <div className="cata-reveal-body" style={{ background: `var(--${BODY.ground})`, color: `var(--${BODY.ink})` }}>
         {detail && <p className="cata-reveal-detail">{detail}</p>}
         {explained && <p className="cata-reveal-process">{explained}</p>}
-        {group && <GroupPicture group={group} level={level} size={size} />}
+        {group && <GroupPicture group={group} level={level} />}
         {identity.guatesNotes && (
           <Region level={level} title="Lo que encuentra Guates">
             <p className="cata-reveal-notes">{identity.guatesNotes}</p>

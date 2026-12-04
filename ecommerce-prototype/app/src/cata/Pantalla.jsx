@@ -1,11 +1,12 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { cataApi } from "./api.js";
 import { usePolling } from "./usePolling.js";
-import { RevealCard } from "./RevealCard.jsx";
-import { GroupPicture } from "./GroupPicture.jsx";
+import { Beans } from "./Beans.jsx";
 import { Logo } from "./Logo.jsx";
 import { Qr, guestUrl } from "./Qr.jsx";
-import { peopleInside, readyCount, roomKey, roomScreen } from "./room-logic.js";
+import { RoomCount } from "./RoomCount.jsx";
+import { RoomReveal } from "./RoomReveal.jsx";
+import { peopleInside, readyCount, roomKey, roomKeyOf, roomScreen, sawTheChange } from "./room-logic.js";
 import { safeStorage } from "./storage.js";
 
 const QR_LABEL = "Código QR para entrar a la cata";
@@ -37,6 +38,12 @@ export function Pantalla({ code, urlKey }) {
 
   const { data, error, offline } = usePolling((v, opts) => cataApi.room(code, key, v, opts));
 
+  // Remembers the key before the current one, so a view keeps playing through later polls of the same state.
+  const keys = useRef({ previous: null, current: null });
+  const shownKey = data ? roomKeyOf(data) : null;
+  if (shownKey !== null && shownKey !== keys.current.current) keys.current = { previous: keys.current.current, current: shownKey };
+  const play = sawTheChange(keys.current.previous, keys.current.current);
+
   // The poller only reports the errors that stop it (404 and 401), and none of them can recover.
   if (error) return <h1 className="cata-h1">No encontramos esta cata.</h1>;
   const trouble = offline && (
@@ -65,6 +72,7 @@ export function Pantalla({ code, urlKey }) {
               <p className="cata-room-lead">Escanea el código con tu teléfono para entrar.</p>
               <Address code={session.code} />
               <p className="cata-room-count">{peopleInside(guests)}</p>
+              <Beans total={guests} filled={guests} />
             </div>
             <Qr value={guestUrl(session.code)} size="min(78vh, 42vw)" label={QR_LABEL} />
           </div>
@@ -78,6 +86,7 @@ export function Pantalla({ code, urlKey }) {
             </h1>
             <p className="cata-room-lead">Probando…</p>
             <p className="cata-room-count">{readyCount(current.done, guests)}</p>
+            <Beans total={guests} filled={current.done} />
             <div className="cata-room-corner">
               <Qr value={guestUrl(session.code)} size="min(22vh, 14vw)" label={QR_LABEL} />
               <Address code={session.code} />
@@ -85,15 +94,9 @@ export function Pantalla({ code, urlKey }) {
           </div>
         );
       case "count":
-        return (
-          <div className="cata-room cata-room--count">
-            <p className="cata-room-session">Café {count.position}</p>
-            <h1 className="cata-room-title">Lo que encontró la sala</h1>
-            <GroupPicture size="room" level={1} group={count.group} />
-          </div>
-        );
+        return <RoomCount key={count.position} position={count.position} group={count.group} play={play} />;
       case "reveal":
-        return <RevealCard size="room" level={1} position={reveal.position} identity={reveal.identity} group={reveal.group} />;
+        return <RoomReveal key={reveal.position} position={reveal.position} identity={reveal.identity} group={reveal.group} play={play} />;
       default:
         return (
           <div className="cata-room cata-room--over">

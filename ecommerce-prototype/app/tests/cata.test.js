@@ -13,7 +13,7 @@ import { createPoller } from "../src/cata/poller.js";
 import { ApiError, cataApi } from "../src/cata/api.js";
 import { coffeeLocked, coffeeOpen, guestScreen, onlyYours, ownNote, reconcile, leaveCata, nameStore, sharedWith } from "../src/cata/guest-logic.js";
 import { createSaveQueue } from "../src/cata/save-queue.js";
-import { barsFor, roomScreen, roomKey, peopleInside, readyCount } from "../src/cata/room-logic.js";
+import { barsFor, beansFor, echoedInNotes, roomKeyOf, roomScreen, roomKey, peopleInside, readyCount, sawTheChange } from "../src/cata/room-logic.js";
 import { qrModules } from "../src/cata/qr.js";
 import { STEPS, DONE, firstStep } from "../src/cata/sheet-steps.js";
 import { runBeats, shownBeat, watchReducedMotion } from "../src/cata/motion.js";
@@ -1122,4 +1122,26 @@ test("turning on reduced motion mid-sequence is heard, and the listener goes awa
   unwatch();
   assert.equal(listeners.size, 0);
   assert.doesNotThrow(() => watchReducedMotion(() => assert.fail("no window"), undefined)());
+});
+
+test("a screen only plays what it saw happen", () => {
+  assert.equal(sawTheChange(null, "count:1"), false);
+  assert.equal(sawTheChange("tasting:1", "count:1"), true);
+  assert.equal(sawTheChange("count:1", "count:1"), false);
+  const session = { status: "en_curso" };
+  assert.equal(roomKeyOf({ session, current: { position: 2, state: "abierto", done: 0 }, count: null, reveal: null }), "tasting:2");
+  assert.equal(roomKeyOf({ session, current: { position: 2, state: "recuento", done: 3 }, count: { position: 2, group: {} }, reveal: null }), "count:2");
+  assert.equal(roomKeyOf({ session, current: { position: 2, state: "revelado", done: 3 }, count: null, reveal: { position: 2 } }), "reveal:2");
+  assert.equal(roomKeyOf({ session, current: null, count: null, reveal: null }), "waiting:");
+});
+
+test("averages round to whole beans", () => {
+  assert.equal(beansFor(3.5), 4);
+  assert.equal(beansFor(2.4), 2);
+});
+
+test("a room word is echoed in Guates's notes whatever the accents or case", () => {
+  assert.equal(echoedInNotes("jazmin", "Jazmín y durazno en almíbar"), true);
+  assert.equal(echoedInNotes("miel", "Jazmín y durazno"), false);
+  assert.equal(echoedInNotes("miel", null), false);
 });

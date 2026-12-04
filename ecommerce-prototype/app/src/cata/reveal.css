@@ -1,4 +1,4 @@
-/* RevealCard: the same card on the phone, the room screen and the dashboard. Tokens from bundle.css only. */
+/* RevealCard: the same card on the phone and the dashboard. Tokens from bundle.css only. */
 .cata-illustration {
   display: inline-block;
   flex: none;
@@ -132,71 +132,6 @@
   font-style: italic;
 }
 
-/* The room reveal puts the band and the group side by side; the phone keeps them stacked. */
-.cata-reveal--room {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  margin: 0;
-  font-size: clamp(18px, 1.6vw, 30px);
-}
-.cata-reveal--room .cata-reveal-band,
-.cata-reveal--room .cata-reveal-body {
-  padding: clamp(24px, 3vw, 64px);
-}
-.cata-reveal--room .cata-reveal-kicker {
-  font-size: clamp(24px, 2.4vw, 44px);
-  line-height: 1.2;
-}
-.cata-reveal--room .cata-reveal-name {
-  font-size: clamp(40px, 4vw, 88px);
-  line-height: 1.08;
-}
-.cata-reveal--room .cata-reveal-personality {
-  font-size: clamp(24px, 2vw, 40px);
-  line-height: 1.25;
-}
-.cata-reveal--room .cata-h3,
-.cata-group--room .cata-h3 {
-  font-size: clamp(20px, 1.8vw, 34px);
-  line-height: 1.25;
-}
-.cata-reveal--room .cata-averages dt,
-.cata-group--room .cata-averages dt {
-  font-size: 0.8em;
-}
-.cata-reveal--room .cata-averages dd,
-.cata-group--room .cata-averages dd {
-  font-size: 1.4em;
-  line-height: 1.2;
-}
-/* The room never scrolls: the six top words wrap in two columns and long notes stop at three lines. */
-.cata-reveal--room .cata-reveal-part {
-  margin-top: clamp(12px, 2.4vh, 32px);
-}
-.cata-group--room .cata-bars {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2) var(--space-6);
-  margin-bottom: var(--space-2);
-}
-.cata-group--room .cata-bars li {
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "word count" "bar bar";
-  row-gap: 2px;
-}
-.cata-group--room .cata-bar-word {
-  grid-area: word;
-  overflow-wrap: anywhere;
-}
-.cata-group--room .cata-bar-count {
-  grid-area: count;
-}
-.cata-group--room .cata-bar {
-  grid-area: bar;
-  height: 0.3em;
-}
-.cata-bars-more {
-  font-weight: 500;
-}
 /* Words chosen by exactly one person, picked by the server. */
 .cata-surprises {
   margin: 0 0 var(--space-4);
@@ -214,22 +149,8 @@
   padding: 0;
   font: 400 28px/1.2 var(--font-brush);
 }
-.cata-group--room .cata-surprises-title {
-  font-size: clamp(20px, 1.8vw, 34px);
-  line-height: 1.25;
-}
-.cata-group--room .cata-surprises-words {
-  font-size: clamp(32px, 3vw, 56px);
-}
 .cata-count-only {
   font-weight: 500;
-}
-.cata-reveal--room .cata-reveal-notes {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
 }
 
 /* The live reveal on the guest's phone: the band's colour wipes down from the top, then the drawing grows in, then the name and personality rise. */

@@ -243,6 +243,232 @@
   animation: cata-rise var(--cata-step) var(--cata-ease) backwards;
 }
 
+/* Room screen: the room filling up as beans, then the count and the reveal in beats (RoomCount, RoomReveal). */
+.cata-main--room {
+  --room-pad: clamp(24px, 4vw, 72px);
+}
+.cata-beans {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em;
+  font-size: clamp(18px, 1.8vw, 36px);
+  line-height: 0;
+}
+.cata-room--tasting .cata-beans {
+  max-width: 60%;
+}
+/* The grano-tostion master as a mask over the ink, faint when off and solid when on. */
+.cata-beans-one {
+  width: 0.8em;
+  height: 1em;
+  background: currentColor;
+  opacity: 0.25;
+  transition: opacity var(--cata-step) var(--cata-ease);
+  -webkit-mask: url("../../../../guates-design-system/assets/Ornaments/grano-tostion.svg") center / contain no-repeat;
+  mask: url("../../../../guates-design-system/assets/Ornaments/grano-tostion.svg") center / contain no-repeat;
+}
+.cata-beans-one.is-on {
+  opacity: 1;
+}
+.cata-beans-one.is-new {
+  animation: cata-drop var(--cata-step) var(--cata-ease) backwards;
+}
+
+.cata-room--count {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 96px);
+  font-size: clamp(18px, 1.7vw, 32px);
+}
+.cata-room--count .cata-room-title {
+  font-size: clamp(36px, 4.4vw, 84px);
+}
+.cata-room-bars {
+  list-style: none;
+  display: grid;
+  gap: clamp(8px, 1.6vh, 24px);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+}
+.cata-room-bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 2em;
+  align-items: center;
+  gap: clamp(8px, 1.2vw, 24px);
+  font-weight: 500;
+  line-height: 1.15;
+}
+.cata-room-bar-word {
+  overflow-wrap: anywhere;
+}
+.cata-room-bar {
+  display: block;
+  height: 0.9em;
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  overflow: hidden;
+}
+.cata-room-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cafe-de-origen);
+}
+.cata-room-bars .is-top .cata-room-bar span {
+  background: var(--naranja-tostion);
+}
+.cata-room-bars .is-in .cata-room-bar span {
+  animation: cata-fill var(--cata-stage) var(--cata-ease) backwards;
+}
+.cata-room-bar-count {
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.cata-room-more {
+  font-weight: 500;
+}
+.cata-room-surprise {
+  margin: 0 0 clamp(16px, 4vh, 48px);
+  padding: clamp(16px, 2vw, 40px);
+  border-radius: var(--radius-lg);
+  background: var(--sol-de-sabana);
+  color: var(--cafe-de-origen);
+  transform: rotate(-3deg);
+}
+.cata-room-surprise.is-in {
+  animation: cata-tilt var(--cata-step) var(--cata-pop) backwards;
+}
+.cata-room-surprise-lead {
+  margin: 0;
+  font: 500 1em/1.3 var(--font-sans);
+}
+.cata-room-surprise-words {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.6em;
+  margin: 0.2em 0 0;
+  padding: 0;
+  font: 400 clamp(28px, 3.4vw, 64px) / 1.1 var(--font-brush);
+  overflow-wrap: anywhere;
+}
+.cata-room-feel {
+  display: grid;
+  gap: clamp(6px, 1.4vh, 18px);
+  margin: 0;
+}
+.cata-room-feel div {
+  display: grid;
+  grid-template-columns: 5em auto;
+  justify-content: start;
+  align-items: center;
+  gap: 0.6em;
+}
+.cata-room-feel dt {
+  font: 600 1em/1.2 var(--font-slab);
+}
+.cata-room-feel dd {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.cata-room-feel .cata-beans {
+  font-size: 1.3em;
+}
+
+/* The reveal takes the whole screen in the coffee's tone, so everything on it is large text: 24px+ or bold 19px+. */
+.cata-room--reveal {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 96px);
+  min-height: 100vh;
+  margin: calc(-1 * var(--room-pad));
+  padding: var(--room-pad);
+  color: var(--room-ink);
+  font-size: clamp(24px, 2vw, 38px);
+  line-height: 1.3;
+}
+.cata-room-flood {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--room-tone);
+}
+.cata-room-flood.is-in {
+  animation: cata-flood var(--cata-stage) cubic-bezier(0.6, 0, 0.2, 1) backwards;
+}
+.cata-room-animal {
+  justify-self: center;
+  line-height: 0;
+}
+.cata-room-animal.is-in {
+  animation: cata-grow var(--cata-stage) var(--cata-pop) backwards;
+}
+.cata-room--reveal .cata-room-session {
+  margin: 0 0 var(--space-2);
+  border-radius: var(--radius-sm);
+}
+.cata-room-name {
+  font: 600 clamp(40px, 4.4vw, 88px) / 1.05 var(--font-slab);
+}
+.cata-room-personality {
+  font-size: 1.2em;
+}
+.cata-room-detail {
+  font-weight: 500;
+}
+.cata-room-name,
+.cata-room-detail {
+  overflow-wrap: anywhere;
+}
+.cata-room-echo {
+  margin-top: clamp(12px, 3vh, 40px);
+}
+.cata-room-echo section + section {
+  margin-top: clamp(8px, 2vh, 24px);
+}
+.cata-room-echo-title {
+  margin: 0 0 0.2em;
+  font: 600 1em/1.25 var(--font-slab);
+}
+.cata-room-notes {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.cata-room-pills {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  margin: 0;
+  padding: 0;
+}
+.cata-room-pills li {
+  padding: 0.1em 0.7em;
+  border: 2px solid currentColor;
+  border-radius: var(--radius-pill);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+/* A word Guates also wrote in its notes: the pill takes the ink as its ground. */
+.cata-room-pills li.is-echoed {
+  border-color: var(--room-ink);
+  background: var(--room-ink);
+  color: var(--room-tone);
+  font-weight: 700;
+}
+
 @keyframes cata-from-right {
   from {
     opacity: 0;
@@ -264,5 +490,30 @@
   from {
     opacity: 0;
     transform: translateY(16px);
+  }
+}
+@keyframes cata-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-0.8em);
+  }
+}
+@keyframes cata-fill {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+@keyframes cata-tilt {
+  from {
+    opacity: 0;
+    transform: scale(0.8) rotate(-8deg);
+  }
+}
+@keyframes cata-flood {
+  from {
+    clip-path: circle(0 at 50% 50%);
+  }
+  to {
+    clip-path: circle(72% at 50% 50%);
   }
 }

@@ -1,0 +1,72 @@
+import React from "react";
+import { Beans } from "./Beans.jsx";
+import { SCALES } from "./GroupPicture.jsx";
+import { decimal } from "./guest-logic.js";
+import { beatClass, useBeats } from "./motion.js";
+import { barsFor, beansFor } from "./room-logic.js";
+
+const FEEL = [...SCALES, ["liking", "Gustó"]];
+
+export function RoomCount({ position, group, play }) {
+  const { shown, more } = barsFor(group);
+  const surprise = group.surprises.length > 0;
+  const feel = FEEL.filter(([k]) => group[k] != null);
+  const nobody = group.people === 0;
+  const count = nobody ? 0 : shown.length + (surprise ? 1 : 0) + (feel.length > 0 ? 1 : 0);
+  const reached = useBeats(count, { play, gap: 650 });
+  // A screen that did not see the change happen shows the picture as it stands, with no entrance at all.
+  const beat = (n) => (play ? beatClass(n, reached) : "");
+  // The bars are listed most chosen first but arrive least chosen first.
+  const barBeat = (i) => beat(shown.length - i);
+
+  return (
+    <div className="cata-room cata-room--count">
+      <div className="cata-room-found">
+        <p className="cata-room-session">Café {position}</p>
+        <h1 className="cata-room-title">Lo que encontró la sala</h1>
+        {nobody && <p className="cata-room-lead">Nadie alcanzó a anotar este café.</p>}
+        {shown.length > 0 && (
+          <ul className="cata-room-bars" aria-label="Palabras de la sala">
+            {shown.map(({ word, count: n }, i) => (
+              <li key={word} className={`${barBeat(i)}${i === 0 ? " is-top" : ""}`}>
+                <span className="cata-room-bar-word">{word}</span>
+                <span className="cata-room-bar" aria-hidden="true">
+                  <span style={{ width: `${(n / group.people) * 100}%` }} />
+                </span>
+                <span className="cata-room-bar-count">{n}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {more > 0 && <p className={`cata-room-more ${beat(shown.length)}`}>y {more} {more === 1 ? "palabra más" : "palabras más"}</p>}
+      </div>
+      {!nobody && (
+        <div className="cata-room-side">
+          {surprise && (
+            <div className={`cata-room-surprise ${beat(shown.length + 1)}`}>
+              <h2 className="cata-room-surprise-lead">Solo una persona encontró…</h2>
+              <ul className="cata-room-surprise-words">
+                {group.surprises.map((word) => (
+                  <li key={word}>{word}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {feel.length > 0 && (
+            <dl className={`cata-room-feel ${beat(count)}`}>
+              {feel.map(([k, label]) => (
+                <div key={k}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <Beans total={5} filled={beansFor(group[k])} />
+                    <span className="cata-room-feel-number">{decimal(group[k])}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

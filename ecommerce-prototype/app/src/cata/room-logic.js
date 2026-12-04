@@ -12,6 +12,21 @@ export function barsFor(group, limit = 6) {
   return { shown: ranked.slice(0, limit), more: Math.max(0, ranked.length - limit) };
 }
 
+// What the screen is showing, and of which coffee: a change of key is something the room saw happen.
+export const roomKeyOf = (state) => `${roomScreen(state)}:${state.count?.position ?? state.reveal?.position ?? state.current?.position ?? ""}`;
+
+// The first state a screen loads has no previous key: a reload shows the final frame instead of replaying.
+export const sawTheChange = (previousKey, key) => previousKey != null && previousKey !== key;
+
+export const beansFor = (average) => Math.round(average);
+
+const folded = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+export function echoedInNotes(word, notes) {
+  if (!notes) return false;
+  return folded(notes).includes(folded(word));
+}
+
 export const peopleInside = (n) => `${n} ${n === 1 ? "persona" : "personas"} dentro`;
 
 export const readyCount = (done, of) => `${done} de ${of} listos`;

@@ -443,6 +443,30 @@ test("deleting the cata stops the room screen", async ({ page, browser }) => {
   await room.context().close();
 });
 
+// Both room states stay inside the screen at the two sizes a room display usually has.
+async function fitsTheScreen(room, selector) {
+  for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
+    await room.setViewportSize(size);
+    await room.waitForTimeout(100);
+    const fit = await room.evaluate((selector) => {
+      const box = document.querySelector(selector).getBoundingClientRect();
+      const clipped = [...document.querySelectorAll(".cata-room-name, .cata-room-detail, .cata-room-bars li span:first-child")]
+        .filter((el) => el.scrollWidth > el.clientWidth)
+        .map((el) => el.textContent);
+      return { scroll: document.documentElement.scrollHeight, height: window.innerHeight, width: window.innerWidth, box: { top: box.top, left: box.left, bottom: box.bottom, right: box.right }, clipped };
+    }, selector);
+    const at = `${size.width}x${size.height}`;
+    expect(fit.scroll, at).toBeLessThanOrEqual(fit.height);
+    expect(fit.box.top, at).toBeGreaterThanOrEqual(0);
+    expect(fit.box.left, at).toBeGreaterThanOrEqual(0);
+    expect(fit.box.bottom, at).toBeLessThanOrEqual(fit.height);
+    expect(fit.box.right, at).toBeLessThanOrEqual(fit.width);
+    // No line of the name, its detail or a bar's word runs past its own box, where it would be clipped.
+    expect(fit.clipped, at).toEqual([]);
+  }
+  await room.setViewportSize({ width: 1280, height: 720 });
+}
+
 test("a full reveal fits the room screen without scrolling", async ({ page, browser }) => {
   await login(page);
   const words = Array.from({ length: 24 }, (_, i) => `fruta roja muy madura ${String(i + 1).padStart(2, "0")}`);
@@ -466,39 +490,34 @@ test("a full reveal fits the room screen without scrolling", async ({ page, brow
   const h = host(page, created.id);
   await h.abrir();
 
-  const ana = await joinAs(browser, created.code, "Ana");
+  // Ana picks every word and the others only the first three, so three of Ana's words are the room's surprises.
+  const guests = [await joinAs(browser, created.code, "Ana"), await joinAs(browser, created.code, "Beto"), await joinAs(browser, created.code, "Carla")];
   const room = await newScreen(browser);
   await room.goto(`/cata/${created.code}/pantalla#k=${encodeURIComponent(created.roomKey)}`);
 
   for (const position of [1, 2]) {
     await h.abrirCafe(position);
-    await expect(heading(ana)).toHaveText(`Café ${position} de 2`);
-    await fillSheet(ana, { words, scales: { Dulzor: 4, Acidez: 4, Cuerpo: 4 }, liking: 4 });
-    await expect(ana.getByText("Guardado")).toBeVisible();
-    await expect(room.getByText("1 de 1 listos")).toBeVisible();
+    for (const [i, guest] of guests.entries()) {
+      await expect(heading(guest)).toHaveText(`Café ${position} de 2`);
+      await fillSheet(guest, { words: i === 0 ? words : words.slice(0, 3), scales: { Dulzor: 4, Acidez: 4, Cuerpo: 4 }, liking: 4 });
+      await expect(guest.getByText("Guardado")).toBeVisible();
+    }
+    await expect(room.getByText("3 de 3 listos")).toBeVisible();
+
+    await h.recuento(position);
+    await expect(heading(room)).toHaveText("Lo que encontró la sala");
+    await expect(room.getByText("Solo una persona encontró…")).toBeVisible();
+    await expect(room.getByText("y 15 palabras más")).toBeVisible();
+    await fitsTheScreen(room, ".cata-room--count");
 
     await h.revelar(position);
     await expect(heading(room)).toHaveText(`Café ${position} era…`);
-    await expect(room.getByText("y 18 palabras más")).toBeVisible();
     await expect(room.getByRole("region", { name: "Lo que encuentra Guates" })).toBeVisible();
-    await room.waitForTimeout(500);
-    const fit = await room.evaluate(() => {
-      const card = document.querySelector(".cata-reveal").getBoundingClientRect();
-      return { scroll: document.documentElement.scrollHeight, height: window.innerHeight, width: window.innerWidth, card: { top: card.top, left: card.left, bottom: card.bottom, right: card.right } };
-    });
-    expect(fit.scroll).toBeLessThanOrEqual(fit.height);
-    expect(fit.card.top).toBeGreaterThanOrEqual(0);
-    expect(fit.card.left).toBeGreaterThanOrEqual(0);
-    expect(fit.card.bottom).toBeLessThanOrEqual(fit.height);
-    expect(fit.card.right).toBeLessThanOrEqual(fit.width);
-    // No line of the name or its detail runs past its own box, where the card would clip it.
-    const clipped = await room.evaluate(() =>
-      [...document.querySelectorAll(".cata-reveal-name, .cata-reveal-detail")].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
-    );
-    expect(clipped).toEqual([]);
+    await expect(room.getByRole("region", { name: "Y la sala dijo" })).toBeVisible();
+    await fitsTheScreen(room, ".cata-room--reveal");
     await expect(room.locator("main")).toContainText(position === 1 ? longName : unbroken);
   }
-  await ana.context().close();
+  for (const guest of guests) await guest.context().close();
   await room.context().close();
 });
 
@@ -718,11 +737,14 @@ test("one host, two guests, a late guest and the room screen", async ({ page, br
   await expect(room.getByText("2 de 2 listos")).toBeVisible();
 
   await h.revelar(1);
-  for (const screen of [ana, beto, room]) {
-    await expect(heading(screen)).toHaveText("Café 1 era…");
-    await expect(bar(screen, "chocolate")).toContainText("2");
-    await expect(bar(screen, "miel")).toContainText("1");
+  for (const phone of [ana, beto]) {
+    await expect(heading(phone)).toHaveText("Café 1 era…");
+    await expect(bar(phone, "chocolate")).toContainText("2");
+    await expect(bar(phone, "miel")).toContainText("1");
   }
+  await expect(heading(room)).toHaveText("Café 1 era…");
+  const saidByRoom = room.getByRole("region", { name: "Y la sala dijo" }).getByRole("listitem");
+  await expect(saidByRoom).toHaveText(["chocolate", "miel (también en las notas de Guates)"]);
   await expect(ana.locator("body")).not.toContainText(BETO_TEXT);
   await expect(beto.getByRole("region", { name: "Lo que encontraste tú" })).toContainText(BETO_TEXT);
   for (const name of ["Ana", "Beto"]) await expect(room.locator("body")).not.toContainText(name);
@@ -828,8 +850,9 @@ test("two taps: the room's answers first, then who it was", async ({ page, brows
   await expect(heading(room)).toHaveText("Lo que encontró la sala");
   await expect(room.getByText("Café 1", { exact: true })).toBeVisible();
   await expect(room.getByText("Solo una persona encontró…")).toBeVisible();
-  await expect(room.locator(".cata-bars")).toContainText("chocolate");
-  await expect(room.locator(".cata-bars")).not.toContainText("miel");
+  const roomBars = room.getByRole("list", { name: "Palabras de la sala" });
+  await expect(roomBars).toContainText("chocolate");
+  await expect(roomBars).not.toContainText("miel");
   for (const screen of [...phones, room]) {
     for (const secret of ["Geisha", "El Elegante", "Jazmín"]) await expect(screen.locator("body")).not.toContainText(secret);
   }
@@ -840,6 +863,12 @@ test("two taps: the room's answers first, then who it was", async ({ page, brows
     await expect(heading(screen)).toHaveText("Café 1 era…");
     await expect(screen.locator("main")).toContainText("Geisha Feria");
   }
+
+  await page.getByRole("button", { name: "Abrir café 2" }).click();
+  await expect(heading(room)).toHaveText("Café 2 de 2");
+  await host(page, id).recuento(2);
+  await expect(heading(room)).toHaveText("Lo que encontró la sala");
+  await expect(room.getByText("Nadie alcanzó a anotar este café.")).toBeVisible();
 
   const anaBodies = await anaLog.settle();
   const roomBodies = await roomLog.settle();
@@ -994,4 +1023,50 @@ test("the dashboard's revealed coffees stay still while the guest's live reveal 
   await expect(page.locator(".cata-reveal")).toHaveCount(1);
   expect(await moving(page), "the dashboard opened with a revealed coffee").toBe(0);
   await guest.context().close();
+});
+
+test("a reloaded room screen shows the finished picture", async ({ page, browser }) => {
+  const { code, roomKey, h } = await openCata(page, "Cata recargada");
+  const phones = [await joinAs(browser, code, "Ana"), await joinAs(browser, code, "Beto"), await joinAs(browser, code, "Carla")];
+  const room = await newScreen(browser);
+  await room.emulateMedia({ reducedMotion: "no-preference" });
+  await room.goto(`/cata/${code}/pantalla#k=${encodeURIComponent(roomKey)}`);
+  await expect(heading(room)).toHaveText("Cata recargada");
+
+  await h.abrirCafe(1);
+  // Only Ana picks panela, so the count has a surprise beat.
+  await phones[0].getByRole("button", { name: "panela", exact: true }).click();
+  for (const phone of phones) await fillSheet(phone, { words: ["chocolate", "miel"], scales: { Dulzor: 4, Acidez: 2, Cuerpo: 3 }, liking: 4 });
+  await expect(room.getByText("3 de 3 listos")).toBeVisible();
+
+  const countParts = () => [
+    ...["chocolate", "miel"].map((word) => room.getByRole("list", { name: "Palabras de la sala" }).getByRole("listitem").filter({ hasText: word })),
+    room.getByText("Solo una persona encontró…"),
+    room.getByText("panela", { exact: true }),
+    ...["Dulzor", "Acidez", "Cuerpo", "Gustó"].map((name) => room.getByRole("term").filter({ hasText: name })),
+  ];
+  const whole = async (parts) => {
+    for (const part of parts) expect(await settled(part)).toBe(true);
+    expect(await longAnimations(room)).toBe(0);
+  };
+
+  await h.recuento(1);
+  await expect(heading(room)).toHaveText("Lo que encontró la sala");
+  // Seen live, the picture plays: the feel rows are the last beat and are still to come.
+  expect(await settled(room.getByRole("term").filter({ hasText: "Gustó" }))).toBe(false);
+
+  await room.reload();
+  await expect(heading(room)).toHaveText("Lo que encontró la sala");
+  await room.waitForTimeout(500);
+  await whole(countParts());
+
+  await h.revelar(1);
+  await expect(heading(room)).toHaveText("Café 1 era…");
+  await room.reload();
+  await expect(heading(room)).toHaveText("Café 1 era…");
+  await room.waitForTimeout(500);
+  await whole([room.getByText("El Elegante", { exact: true }), room.getByText("Jazmín y miel"), room.getByRole("region", { name: "Y la sala dijo" })]);
+  await expect(room.getByRole("region", { name: "Y la sala dijo" }).locator(".is-echoed")).toHaveText(["miel (también en las notas de Guates)"]);
+
+  for (const p of [...phones, room]) await p.context().close();
 });

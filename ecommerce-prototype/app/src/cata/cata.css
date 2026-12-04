@@ -163,12 +163,6 @@ h2:focus-visible {
 .cata-room--tasting .cata-room-title {
   font-size: clamp(56px, 9vw, 168px);
 }
-.cata-room--count {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  font-size: clamp(18px, 1.6vw, 30px);
-}
 .cata-room-corner {
   position: absolute;
   right: 0;
