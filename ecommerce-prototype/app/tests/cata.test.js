@@ -16,6 +16,7 @@ import { createSaveQueue } from "../src/cata/save-queue.js";
 import { barsFor, roomScreen, roomKey, peopleInside, readyCount } from "../src/cata/room-logic.js";
 import { qrModules } from "../src/cata/qr.js";
 import { STEPS, DONE, firstStep } from "../src/cata/sheet-steps.js";
+import { runBeats } from "../src/cata/motion.js";
 
 const KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
 const ILLUSTRATIONS = readdirSync(new URL("../../../guates-design-system/assets/Illustrations/", import.meta.url))
@@ -1073,4 +1074,29 @@ test("the room's bars leave the surprises out", () => {
   const many = barsFor({ words: [...eight, { word: "z", count: 1 }], surprises: ["z"] });
   assert.deepEqual(many.shown.map((w) => w.word), ["b", "c", "d", "e", "f", "g"]);
   assert.equal(many.more, 2);
+});
+
+test("beats play in order, and jump to the end when they should not play", () => {
+  const timers = [];
+  const seen = [];
+  const setTimer = (fn, ms) => (timers.push({ fn, ms }), timers.length);
+  runBeats({ count: 3, gap: 500, play: true, reduced: false, onBeat: (n) => seen.push(n), setTimer, clearTimer: () => {} });
+  assert.deepEqual(seen, [1]);
+  timers.shift().fn();
+  timers.shift().fn();
+  assert.deepEqual(seen, [1, 2, 3]);
+  assert.equal(timers.length, 0);
+
+  for (const opts of [{ play: false, reduced: false }, { play: true, reduced: true }]) {
+    const jumped = [];
+    runBeats({ count: 3, gap: 500, ...opts, onBeat: (n) => jumped.push(n), setTimer: () => assert.fail("no timer"), clearTimer: () => {} });
+    assert.deepEqual(jumped, [3]);
+  }
+});
+
+test("stopping cancels the beats still to come", () => {
+  const cleared = [];
+  const stop = runBeats({ count: 3, gap: 500, play: true, reduced: false, onBeat: () => {}, setTimer: () => 7, clearTimer: (id) => cleared.push(id) });
+  stop();
+  assert.deepEqual(cleared, [7]);
 });

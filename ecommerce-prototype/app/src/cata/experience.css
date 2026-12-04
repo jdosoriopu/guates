@@ -1,3 +1,11 @@
+.cata-main {
+  --cata-quick: 120ms;
+  --cata-step: 400ms;
+  --cata-stage: 900ms;
+  --cata-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --cata-pop: cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
 /* Phone sheet: one step at a time, each a full-bleed block in its own ground and ink (sheet-steps.js). */
 .cata-main:has(> .cata-step) {
   max-width: none;
