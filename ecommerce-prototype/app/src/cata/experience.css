@@ -342,7 +342,7 @@
 }
 .cata-room-surprise-lead {
   margin: 0;
-  font: 500 1em/1.3 var(--font-sans);
+  font: 500 1em/1.3 var(--font-slab);
 }
 .cata-room-surprise-words {
   list-style: none;
