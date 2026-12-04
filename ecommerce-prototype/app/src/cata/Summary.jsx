@@ -1,15 +1,10 @@
 import React, { forwardRef } from "react";
 import { hasContent } from "./drafts.js";
-import { revealText } from "./coffees.js";
+import { nightLines } from "./night.js";
 import { RevealCard } from "./RevealCard.jsx";
 
 function NightLines({ finale }) {
-  if (!finale) return null;
-  const lines = [
-    finale.favourite.length > 0 && `El favorito de la sala: ${finale.favourite.map((c) => revealText(c.identity).name).join(" y ")}`,
-    finale.word && `La palabra de la noche: ${finale.word.word}`,
-    finale.surprises.length > 0 && `Las sorpresas: ${finale.surprises.join(", ")}`,
-  ].filter(Boolean);
+  const lines = nightLines(finale);
   if (lines.length === 0) return null;
   return (
     <div className="cata-summary-night">

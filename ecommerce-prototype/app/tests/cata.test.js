@@ -17,6 +17,7 @@ import { barsFor, beansFor, echoedInNotes, finaleParts, roomKeyOf, roomScreen, r
 import { qrModules } from "../src/cata/qr.js";
 import { STEPS, DONE, firstStep } from "../src/cata/sheet-steps.js";
 import { runBeats, shownBeat, watchReducedMotion } from "../src/cata/motion.js";
+import { nightLines } from "../src/cata/night.js";
 
 const KEYS = ["chiguiro", "nutria", "colibri", "perezoso", "el_elegante"];
 const ILLUSTRATIONS = readdirSync(new URL("../../../guates-design-system/assets/Illustrations/", import.meta.url))
@@ -1153,4 +1154,17 @@ test("the finale skips what the night did not have", () => {
   assert.deepEqual(finaleParts({ ...full, word: null }), ["favourite", "surprises", "thanks"]);
   assert.deepEqual(finaleParts({ favourite: [], word: null, surprises: [] }), ["thanks"]);
   assert.deepEqual(finaleParts(undefined), ["thanks"]);
+});
+
+test("the night's lines name two variants of one brand apart, and leave out what the night lacked", () => {
+  const coffee = (name, contentKey) => ({ position: 1, liking: 4, identity: { name, contentKey, process: null, guatesNotes: null } });
+  const finale = { favourite: [coffee("Geisha Feria", "el_elegante"), coffee("Geisha Lavado", "el_elegante"), coffee("Lote sorpresa", null)], word: { word: "miel", count: 3 }, surprises: ["vino", "flores"] };
+  assert.deepEqual(nightLines(finale), [
+    "El favorito de la sala: El Elegante · Geisha Feria, El Elegante · Geisha Lavado y Lote sorpresa",
+    "La palabra de la noche: miel",
+    "Las sorpresas: vino, flores",
+  ]);
+  assert.deepEqual(nightLines({ favourite: [coffee("Lote sorpresa", null)], word: null, surprises: [] }), ["El favorito de la sala: Lote sorpresa"]);
+  assert.deepEqual(nightLines({ favourite: [], word: null, surprises: [] }), []);
+  assert.deepEqual(nightLines(undefined), []);
 });

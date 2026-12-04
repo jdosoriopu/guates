@@ -1155,9 +1155,26 @@ test("the night ends with what the room did together", async ({ page, browser })
   await expect(room.getByText("Gracias por catar con Guates")).toBeVisible({ timeout: 10_000 });
   await expect(room.getByText("Donde empieza otro mapa del café")).toBeVisible();
   await expect(room.getByRole("heading", { name: "La palabra de la noche" })).toHaveCount(0);
+  // The frame the screen rests on still holds the night, for a screen that reloads or never plays the sequence.
+  const NIGHT = ["El favorito de la sala: El Elegante · Geisha Feria", "La palabra de la noche: miel"];
+  const restsOnTheNight = async (screen, why) => {
+    await expect(screen.getByText("Gracias por catar con Guates"), why).toBeVisible();
+    for (const text of NIGHT) await expect(screen.getByText(text, { exact: true }), why).toBeVisible();
+    await expect(screen.getByText(/^Las sorpresas/), why).toHaveCount(0);
+    await expect(screen.locator("body"), why).not.toContainText("Ana");
+    await expect(screen.locator("body"), why).not.toContainText("Lote sorpresa");
+  };
+  await restsOnTheNight(room, "after the sequence");
+  await room.reload();
+  await restsOnTheNight(room, "reloaded on a finished cata");
+  await expect(room.getByRole("heading", { name: "El favorito de la sala" })).toHaveCount(0);
+  const still = await newScreen(browser);
+  await still.goto(`/cata/${code}/pantalla#k=${encodeURIComponent(roomKey)}`);
+  await restsOnTheNight(still, "with reduced motion");
+  await still.context().close();
 
   await expect(heading(ana)).toHaveText("Tu cata");
-  const line = ana.getByText("El favorito de la sala: El Elegante", { exact: true });
+  const line = ana.getByText("El favorito de la sala: El Elegante · Geisha Feria", { exact: true });
   await expect(line).toBeVisible();
   await expect(ana.getByText("La palabra de la noche: miel", { exact: true })).toBeVisible();
   await expect(ana.getByText(/^Las sorpresas/)).toHaveCount(0);
@@ -1186,3 +1203,58 @@ test("a cata finished before any reveal goes straight to the thanks", async ({ p
   await ana.context().close();
   await room.context().close();
 });
+
+// A room feed served by the test, so the finale can be measured at the largest night the data allows.
+async function fakeRoom(browser, finale) {
+  const room = await newScreen(browser);
+  await room.emulateMedia({ reducedMotion: "no-preference" });
+  const session = { name: "Cata de medidas", total: 12, code: "MEDIDA" };
+  const feed = { ended: false };
+  await room.route("**/api/cata/MEDIDA/room*", (route) =>
+    route.fulfill({
+      json: feed.ended
+        ? { version: 2, session: { ...session, status: "terminada" }, guests: 3, current: null, count: null, reveal: null, finale }
+        : { version: 1, session: { ...session, status: "abierta" }, guests: 3, current: { position: 1, state: "abierto", done: 0 }, count: null, reveal: null },
+    }),
+  );
+  await room.clock.install();
+  await room.goto("/cata/MEDIDA/pantalla#k=llave");
+  await expect(heading(room)).toHaveText("Café 1 de 12");
+  feed.ended = true;
+  await room.clock.runFor(2100);
+  return room;
+}
+
+const LONG = (start) => start.padEnd(60, " de la finca más alta").trimEnd();
+const BRANDS = ["el_elegante", "nutria", "colibri", "chiguiro", "perezoso", null];
+const tied = (n) =>
+  Array.from({ length: n }, (_, i) => ({
+    position: i + 1,
+    liking: 4,
+    identity: { name: LONG(`Variante número ${i + 1}`), contentKey: BRANDS[i % BRANDS.length], process: "natural", guatesNotes: null },
+  }));
+const SURPRISES = Array.from({ length: 24 }, (_, i) => `sorpresa muy larga nº ${String(i + 1).padStart(2, "0")}`);
+
+for (const ties of [3, 12]) {
+  test(`the finale fits the screen with ${ties} tied favourites and 24 long surprises`, async ({ browser }) => {
+    for (const word of SURPRISES) expect(word).toHaveLength(24);
+    const room = await fakeRoom(browser, { favourite: tied(ties), word: { word: SURPRISES[0], count: 3 }, surprises: SURPRISES });
+    // The room's clock is the test's: each part is brought on by moving it forward until the part's title shows.
+    const part = async (title) => {
+      const shown = room.getByRole("heading", { level: 1, name: title });
+      for (let i = 0; i < 20 && !(await shown.isVisible()); i++) await room.clock.runFor(500);
+      await expect(shown).toBeVisible();
+      await room.evaluate(() => document.fonts.ready);
+      await room.waitForTimeout(1000);
+      await fitsTheScreen(room, ".cata-room");
+    };
+    await part("El favorito de la sala");
+    await expect(room.locator(".cata-room-favourites li")).toHaveCount(ties);
+    await part("La palabra de la noche");
+    await part("Las sorpresas");
+    await expect(room.locator(".cata-room-surprise-cards li")).toHaveCount(24);
+    await part("Gracias por catar con Guates");
+    await expect(room.getByText(/^Las sorpresas: sorpresa muy larga nº 01, /)).toBeVisible();
+    await room.context().close();
+  });
+}

@@ -496,23 +496,30 @@
   justify-content: center;
   text-align: center;
 }
+/* Ties share the screen (RoomFinale): one big card, up to three side by side, or a grid of compact cards.
+   Everything on a coffee's tone stays large text: 24px+, or bold 19px+ in the compact cards. */
 .cata-room-favourites {
   list-style: none;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
   justify-content: center;
-  gap: clamp(16px, 3vw, 64px);
+  gap: clamp(16px, 2.4vw, 48px);
+  width: 100%;
   margin: 0;
   padding: 0;
+}
+.cata-room-favourites[data-size="one"] {
+  grid-template-columns: minmax(0, 36vw);
 }
 .cata-room-favourites li {
   display: flex;
   flex-direction: column;
   align-items: center;
-  max-width: 36vw;
   padding: clamp(24px, 3vw, 56px);
   border-radius: var(--radius-lg);
   font-size: clamp(24px, 2vw, 38px);
+}
+.cata-room-favourites .cata-illustration {
   line-height: 0;
 }
 .cata-room-favourites .cata-room-name {
@@ -522,6 +529,35 @@
 .cata-room-favourites .cata-room-detail {
   margin: 0;
   line-height: 1.3;
+}
+.cata-room-favourites[data-size="few"] li {
+  padding: clamp(20px, 2vw, 40px);
+  font-size: max(24px, 1.7vw);
+}
+.cata-room-favourites[data-size="few"] .cata-room-name {
+  font-size: max(28px, 2.6vw);
+}
+.cata-room-favourites[data-size="many"] {
+  gap: 1.6vh 1.2vw;
+}
+.cata-room-favourites[data-size="many"] li {
+  flex-direction: row;
+  gap: 1vw;
+  padding: 1.6vh 1.2vw;
+  text-align: left;
+  font-size: max(19px, 1.5vw);
+}
+.cata-room-favourites[data-size="many"] .cata-room-name {
+  margin: 0 0 0.2em;
+  font-size: 1em;
+  font-weight: 700;
+}
+.cata-room-favourites[data-size="many"] .cata-room-detail {
+  font-weight: 700;
+  line-height: 1.15;
+}
+.cata-room-favourite-text {
+  min-width: 0;
 }
 .cata-room-night-word {
   font: 400 clamp(72px, 10vw, 200px) / 1.1 var(--font-brush);
@@ -538,16 +574,43 @@
   padding: 0;
 }
 .cata-room-surprise-cards li {
-  padding: clamp(12px, 1.6vw, 32px) clamp(20px, 2.4vw, 48px);
+  max-width: 100%;
+  padding: 0.25em 0.55em;
   border-radius: var(--radius-lg);
   background: var(--sol-de-sabana);
   color: var(--cafe-de-origen);
-  font: 400 clamp(40px, 4.6vw, 88px) / 1.1 var(--font-brush);
+  font: 400 4.6vw/1.1 var(--font-brush);
   overflow-wrap: anywhere;
   transform: rotate(-3deg);
 }
 .cata-room-surprise-cards li:nth-child(even) {
   transform: rotate(2deg);
+}
+.cata-room-surprise-cards[data-size="medium"] {
+  gap: 1.6vw;
+}
+.cata-room-surprise-cards[data-size="medium"] li {
+  font-size: 3vw;
+}
+.cata-room-surprise-cards[data-size="small"] {
+  gap: 1.6vh 1.2vw;
+}
+.cata-room-surprise-cards[data-size="small"] li {
+  font-size: 1.9vw;
+}
+
+/* The thank-you's small lines: what the night was, still on screen when the sequence has ended or was never seen. */
+.cata-room-night {
+  max-width: 64em;
+  margin-top: clamp(8px, 2vh, 32px);
+  font: 500 clamp(16px, 1.45vw, 30px) / 1.35 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.cata-room-night[data-size="long"] {
+  font-size: clamp(14px, 1.2vw, 26px);
+}
+.cata-room .cata-room-night p {
+  margin: 0 0 0.3em;
 }
 
 @keyframes cata-from-right {

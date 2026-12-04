@@ -28,3 +28,9 @@ export function revealText(identity) {
   const detail = [branded ? identity.name : null, processLine(identity.process)].filter(Boolean).join(" · ");
   return { look, name: branded ? look.name : identity.name, detail };
 }
+
+// The name on one line, with the variant for a branded coffee: two variants of one brand never read the same.
+export function fullName(identity) {
+  const { look, name } = revealText(identity);
+  return look.name != null ? `${name} · ${identity.name}` : name;
+}
