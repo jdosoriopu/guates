@@ -49,7 +49,7 @@ export function CoffeeTabs({ cups, current, onSelect, label, panelId }) {
             aria-label={`Café ${position}`}
             tabIndex={selected ? 0 : -1}
             className="cata-tab"
-            onClick={() => onSelect(position)}
+            onClick={() => onSelect(position, { chosen: true })}
           >
             <span aria-hidden="true" className="cata-tab-cup">
               <Cup ids={picks} size={24} />

@@ -23,8 +23,11 @@
   margin-top: var(--space-2);
   font: 500 14px/20px var(--font-sans);
 }
+.cata-moment-title .cata-step-count {
+  font: 600 16px/20px var(--font-slab);
+}
 .cata-moment-gloss {
-  font-weight: 400;
+  font: 400 14px/20px var(--font-sans);
 }
 .cata-moment-notice {
   margin: 0;

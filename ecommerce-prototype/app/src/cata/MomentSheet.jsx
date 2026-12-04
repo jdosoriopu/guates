@@ -38,9 +38,12 @@ export const MomentSheet = forwardRef(function MomentSheet(
   }, [current, done, headingRef]);
 
   const go = (position) => {
+    if (position === current) return headingRef?.current?.focus();
     moved.current = true;
     setCurrent(position);
   };
+  // A tap, click, Enter or Space chooses the coffee and takes focus to its question; arrow keys only select it.
+  const select = (position, { chosen = false } = {}) => (chosen ? go(position) : setCurrent(position));
   const finish = (value) => {
     moved.current = true;
     onDone(value);
@@ -77,7 +80,7 @@ export const MomentSheet = forwardRef(function MomentSheet(
         <p role="status" className="cata-moment-notice">
           {notice}
         </p>
-        {!done && <CoffeeTabs cups={cups} current={current} onSelect={setCurrent} label="Cafés" panelId={PANEL} />}
+        {!done && <CoffeeTabs cups={cups} current={current} onSelect={select} label="Cafés" panelId={PANEL} />}
       </header>
 
       {done ? (

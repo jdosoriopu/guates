@@ -23,8 +23,15 @@ export default defineConfig({
     // Runs after equipo because /api/test/owner resets every login session.
     {
       name: "cata",
-      testMatch: ["cata.spec.js", "cata-momentos.spec.js"],
+      testMatch: "cata.spec.js",
       dependencies: ["equipo"],
+      use: { ...devices["iPhone 13"], defaultBrowserType: "chromium" },
+    },
+    // Its own project after cata: both reset the owner's login sessions in beforeAll.
+    {
+      name: "cata-momentos",
+      testMatch: "cata-momentos.spec.js",
+      dependencies: ["cata"],
       use: { ...devices["iPhone 13"], defaultBrowserType: "chromium" },
     },
   ],

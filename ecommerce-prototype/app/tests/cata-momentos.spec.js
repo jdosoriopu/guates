@@ -50,6 +50,7 @@ async function tabTo(phone, locator, limit = 80) {
 test("a guest notes every coffee in a moment, switching with the tabs", async ({ page, browser }) => {
   const { id, guest } = await openMoment(page, browser, { name: "Cata por momentos" });
   await expect(guest.getByRole("heading", { level: 1 })).toContainText("Fragancia");
+  await expect(guest.getByRole("heading", { level: 1 })).toHaveCSS("font-family", /Roboto Slab/);
   await expect(guest.getByText("primero, la nariz")).toBeVisible();
   await expect(guest.getByRole("tablist")).toBeVisible();
   await expect(tab(guest, 1)).toHaveAttribute("aria-selected", "true");
@@ -60,13 +61,13 @@ test("a guest notes every coffee in a moment, switching with the tabs", async ({
   await tab(guest, 2).click();
   await expect(tab(guest, 2)).toHaveAttribute("aria-selected", "true");
   await expect(tab(guest, 1)).toHaveAttribute("aria-selected", "false");
-  await expect(guest.getByRole("heading", { name: "¿A qué huele el café 2?", exact: true })).toBeVisible();
+  await expect(guest.getByRole("heading", { name: "¿A qué huele el café 2?", exact: true })).toBeFocused();
   await expect(tray(guest, "Tu taza, vacía")).toBeAttached();
   await pick(guest, "Dulce", "Miel");
   await expect(tray(guest, "Tu taza: miel")).toBeAttached();
 
   await tab(guest, 1).click();
-  await expect(guest.getByRole("heading", { name: "¿A qué huele el café 1?", exact: true })).toBeVisible();
+  await expect(guest.getByRole("heading", { name: "¿A qué huele el café 1?", exact: true })).toBeFocused();
   await expect(tray(guest, "Tu taza: mora")).toBeAttached();
   await expect(guest.getByRole("button", { name: "Quitar mora", exact: true })).toBeVisible();
 
@@ -129,11 +130,15 @@ test("a moment works from the keyboard alone", async ({ page, browser }) => {
   await expect(tab(guest, 2)).toBeFocused();
   await expect(tab(guest, 2)).toHaveAttribute("aria-selected", "true");
   await expect(guest.getByRole("heading", { name: "¿A qué huele el café 2?", exact: true })).toBeVisible();
+  await expect(guest.getByRole("tablist").locator(":focus")).toHaveCount(1);
   await guest.keyboard.press("ArrowRight");
   await expect(tab(guest, 1)).toBeFocused();
   await guest.keyboard.press("End");
   await expect(tab(guest, 2)).toBeFocused();
   await expect(tab(guest, 1)).toHaveAttribute("tabindex", "-1");
+  // Enter on a tab chooses its coffee and takes focus to the question.
+  await guest.keyboard.press("Enter");
+  await expect(guest.getByRole("heading", { name: "¿A qué huele el café 2?", exact: true })).toBeFocused();
 
   const afrutado = tile(guest, "Afrutado");
   await tabTo(guest, afrutado);
