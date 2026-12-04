@@ -724,6 +724,21 @@ test("a new cata has no word list to set up, an old draft keeps its own", async 
   await expect(page.getByText("Los invitados eligen de la rueda de sabores completa.", { exact: false })).toHaveCount(0);
 });
 
+test("opening a wheel cata does not mention a word list; an old list cata keeps its sentence", async ({ page }) => {
+  await login(page);
+  const wheel = await createCata(page, { name: "Cata de la rueda por abrir", coffees: [ELEGANTE], vocabulary: "rueda" });
+  await page.goto(`/equipo/catas/${wheel.id}`);
+  await page.getByRole("button", { name: "Abrir la cata" }).click();
+  await expect(page.getByText("Al abrirla ya no podrás cambiar los cafés.", { exact: true })).toBeVisible();
+  await expect(page.getByText("ni las palabras", { exact: false })).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancelar" }).click();
+
+  const old = await createCata(page, { name: "Cata de la lista por abrir", coffees: [ELEGANTE], vocabulary: "lista" });
+  await page.goto(`/equipo/catas/${old.id}`);
+  await page.getByRole("button", { name: "Abrir la cata" }).click();
+  await expect(page.getByText("Al abrirla ya no podrás cambiar los cafés ni las palabras.", { exact: true })).toBeVisible();
+});
+
 test("an open cata cannot be edited", async ({ page }) => {
   const { id } = await openCata(page, "Cata ya abierta");
   await page.goto(`/equipo/catas/${id}`);

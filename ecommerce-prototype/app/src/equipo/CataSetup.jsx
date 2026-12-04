@@ -351,7 +351,7 @@ export function CataSetup({ detail, onOpened }) {
       )}
       {asking ? (
         <Confirm
-          message="Al abrirla ya no podrás cambiar los cafés ni las palabras."
+          message={draft.vocabulary === "rueda" ? "Al abrirla ya no podrás cambiar los cafés." : "Al abrirla ya no podrás cambiar los cafés ni las palabras."}
           confirmLabel="Sí, abrirla"
           busy={busy}
           onConfirm={open}
