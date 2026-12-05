@@ -1,5 +1,9 @@
 # Guates cata, by moments: design
 
+## Amendment, 2026-12-05: no tibio
+
+The night has four moments, not five: fragancia, aroma, caliente and frío. With the water there are two sips, hot and cold. Everything this document says about "five moments" or "three sips" reads as four and two; the progress mark on the phone has five parts. Stored tibio data from before the change is folded into frío.
+
 Date: 2026-12-04. Status: approved by Juan. Builds on `2026-12-03-guates-cata-design.md`, `2026-12-03-guates-cata-experience-design.md` and `2026-12-03-guates-cata-flavour-wheel-design.md`; where this document differs from them, this one wins for catas that run by moments.
 
 ## Intent
@@ -8,7 +12,7 @@ Jefferson, who hosts the catas, tried the companion and said it does not follow 
 
 1. **Fragancia:** the ground coffee, dry. Guests note what each coffee smells of.
 2. **Aroma:** water goes in, the coffee sits for four minutes, the crust (the layer of coffee floating on top) is broken, and guests note what each coffee smells of now.
-3. **Caliente, tibio, frío:** guests taste every coffee three times as it cools and note what they find each time.
+3. **Caliente, frío:** guests taste every coffee three times as it cools and note what they find each time.
 
 In his words: "en la cata se prueban todos los cafés al tiempo", "que sea como un wizard que uno pueda pasar de un café a otro", "respetando las fases", "el admin que decida cuando puede iniciar cada fase", "que pueda iniciar la fase de todos los cafés, es grupal". At the end "se revisa cuántos coincidieron, cuántos no, en cada una de las etapas", with "una calificación de qué tanto le gusta ese café, para saber entre los participantes cuál fue el preferido".
 
@@ -70,7 +74,6 @@ The session gains a **stage**. In order:
 | `fragancia` | Empezar fragancia | wheel, every coffee |
 | `aroma` | Empezar aroma | wheel, every coffee |
 | `caliente` | Empezar caliente | wheel, every coffee |
-| `tibio` | Empezar tibio | wheel, every coffee |
 | `frio` | Empezar frío | wheel, every coffee |
 | `cierre` | Empezar el cierre | scales, liking and free text, every coffee |
 | `resultados` | Mostrar resultados | wait; the host shows the coffees one by one |
@@ -126,7 +129,6 @@ todo lo que encuentres.
 | fragancia | Fragancia · en seco | primero, la nariz | ¿A qué huele el café 2? |
 | aroma | Aroma · con el agua | rompe la costra y acércate | ¿A qué huele ahora el café 2? |
 | caliente | Caliente · primer sorbo | un sorbo, con cuidado | ¿A qué sabe el café 2? |
-| tibio | Tibio | otro sorbo, sin afán | ¿A qué sabe ahora el café 2? |
 | frío | Frío | el último sorbo | Ya frío, ¿a qué sabe el café 2? |
 
   "Costra" is explained the first time it appears, on the aroma screen: "la costra es la capa de café que queda flotando".

@@ -1,11 +1,16 @@
 import { test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { createCata, groupPicture } from "../src/cata.js";
 import { mergedRows, momentLayers, surpriseMoments } from "../src/cata-moments.js";
 import { evening, opened, night } from "./cata-helpers.js";
 import { makeDeps } from "./helpers.js";
+import { openDb } from "../src/db.js";
 
-const STAGES = ["fragancia", "aroma", "caliente", "tibio", "frio", "cierre", "resultados"];
+const STAGES = ["fragancia", "aroma", "caliente", "frio", "cierre", "resultados"];
+const MOMENTS = ["fragancia", "aroma", "caliente", "frio"];
 const detailOf = async (e) => (await e.api("GET", `/catas/${e.id}`)).json();
 const room = (e) => e.app.inject({ url: `/api/cata/${e.code}/room`, headers: { authorization: `Bearer ${e.roomKey}` } });
 
@@ -315,7 +320,7 @@ test("a word picked in three moments counts once for the coffee", () => {
 
 test("each moment counts a guest once per family and ranks its words", () => {
   const layers = momentLayers([pick(1, "caliente", MORA, FRESA), pick(2, "caliente", MORA), pick(3, "caliente", MIEL)]);
-  assert.deepEqual(layers.map((l) => l.moment), STAGES.slice(0, 5));
+  assert.deepEqual(layers.map((l) => l.moment), MOMENTS);
   const caliente = layers.find((l) => l.moment === "caliente");
   assert.equal(caliente.people, 3);
   assert.equal(caliente.families[0].id, "afrutado");
@@ -323,7 +328,7 @@ test("each moment counts a guest once per family and ranks its words", () => {
   assert.deepEqual(caliente.families[0].words[0], { id: MORA, count: 2 });
   assert.equal(caliente.families[1].id, "dulce");
   assert.equal(caliente.families[1].count, 1);
-  assert.deepEqual(layers.find((l) => l.moment === "tibio"), { moment: "tibio", people: 0, families: [] });
+  assert.deepEqual(layers.find((l) => l.moment === "aroma"), { moment: "aroma", people: 0, families: [] });
 });
 
 test("a guest who only answered the cierre still counts as a person", () => {
@@ -342,13 +347,13 @@ test("a surprise carries the first moment it appeared in", async () => {
       await n.picks(a, stage, 1, [MORA]);
       await n.picks(b, stage, 1, [MORA]);
     }
-    if (stage === "tibio" || stage === "frio") await n.picks(c, stage, 1, [ZORRILLO]);
+    if (stage === "caliente" || stage === "frio") await n.picks(c, stage, 1, [ZORRILLO]);
   });
   assert.equal((await recount(n, 1)).statusCode, 200);
   const { group } = (await detailOf(n)).coffees[0];
   assert.ok(group.surprises.includes(ZORRILLO));
-  assert.equal(group.surpriseMoments[ZORRILLO], "tibio");
-  assert.deepEqual(surpriseMoments([pick(3, "frio", ZORRILLO), pick(3, "tibio", ZORRILLO)], [ZORRILLO]), { [ZORRILLO]: "tibio" });
+  assert.equal(group.surpriseMoments[ZORRILLO], "caliente");
+  assert.deepEqual(surpriseMoments([pick(3, "frio", ZORRILLO), pick(3, "caliente", ZORRILLO)], [ZORRILLO]), { [ZORRILLO]: "caliente" });
 });
 
 test("one mora among frambuesas is not a surprise even across moments", () => {
@@ -378,12 +383,12 @@ test("the recount shows the picture without the identity, the reveal adds it", a
   assert.equal((await recount(n, 1)).statusCode, 200);
 
   const [first, second] = (await n.state(token)).json().coffees;
-  assert.equal(first.group.moments.length, 5);
+  assert.equal(first.group.moments.length, MOMENTS.length);
   assert.equal("identity" in first, false);
   assert.equal("group" in second, false);
   assert.equal("identity" in second, false);
   const counted = (await room(n)).json();
-  assert.equal(counted.count.group.moments.length, 5);
+  assert.equal(counted.count.group.moments.length, MOMENTS.length);
 
   assert.equal((await revealAt(n, 1)).statusCode, 200);
   assert.equal((await n.state(token)).json().coffees[0].identity.name, NAMES[0]);
@@ -473,18 +478,17 @@ test("one host and three guests through a whole night by moments", async () => {
   const plan = {
     fragancia: { [a]: [[1, [MIEL]], [2, [NUTTY]]], [b]: [[1, [MIEL, MORA]]] },
     aroma: { [a]: [[1, [FRESA]]], [b]: [[1, [MORA]], [2, [NUTTY]]] },
-    caliente: { [a]: [[1, [MORA]]], [b]: [[1, [MORA, ROASTED]]] },
-    tibio: { [a]: [[1, [MORA]]], [b]: [[1, [FRAMBUESA]]], late: [[1, [MORA]], [2, [ROASTED]]] },
+    caliente: { [a]: [[1, [MORA]]], [b]: [[1, [MORA, ROASTED]]], late: [[1, [MORA]], [2, [ROASTED]]] },
     frio: { [a]: [[1, [MORA]]], [b]: [[1, [MORA]]], late: [[1, [ZORRILLO, MORA]]] },
   };
   await blind("open, no stage");
   for (const stage of STAGES) {
     assert.equal((await n.stage(stage)).statusCode, 200, stage);
     await blind(`${stage} entered`);
-    if (stage === "tibio") {
+    if (stage === "caliente") {
       const late = (await n.join("Carla")).json().token;
       tokens.push(late);
-      for (const key of ["tibio", "frio"]) {
+      for (const key of ["caliente", "frio"]) {
         plan[key][late] = plan[key].late;
         delete plan[key].late;
       }
@@ -518,19 +522,19 @@ test("one host and three guests through a whole night by moments", async () => {
   assert.equal("identity" in counted[0], false);
   assert.equal("group" in counted[1], false);
   const group = counted[0].group;
-  assert.deepEqual(group.moments.map((l) => l.people), [2, 2, 2, 3, 3]);
+  assert.deepEqual(group.moments.map((l) => l.people), [2, 2, 3, 3]);
   assert.equal(group.people, 3);
   assert.deepEqual(group.words.find((w) => w.word === MORA), { word: MORA, count: 3 });
   assert.ok(group.surprises.includes(ZORRILLO));
   assert.equal(group.surpriseMoments[ZORRILLO], "frio");
-  assert.equal((await room(n)).json().count.group.moments.length, 5);
+  assert.equal((await room(n)).json().count.group.moments.length, MOMENTS.length);
   assert.equal((await room(n)).body.includes(NAMES[0]), false);
 
   assert.equal((await revealAt(n, 1)).statusCode, 200);
   assert.equal((await n.state(b)).json().coffees[0].identity.name, NAMES[0]);
   assert.equal("identity" in (await n.state(b)).json().coffees[1], false);
   assert.equal((await recount(n, 2)).statusCode, 200);
-  assert.deepEqual((await detailOf(n)).coffees[1].group.moments.map((l) => l.people), [1, 1, 0, 1, 0]);
+  assert.deepEqual((await detailOf(n)).coffees[1].group.moments.map((l) => l.people), [1, 1, 1, 0]);
   assert.equal((await revealAt(n, 2)).statusCode, 200);
   assert.equal((await n.api("POST", `/catas/${n.id}/terminar`)).json().status, "terminada");
 
@@ -564,4 +568,70 @@ test("an old-format evening still runs end to end", async () => {
   assert.equal(session.format, "cafes");
   assert.equal(finale.favourite[0].identity.name, NAMES[0]);
   assert.deepEqual(finale.word, { word: "chocolate", count: 4 });
+});
+
+test("tibio is no longer a stage", async () => {
+  const n = await night();
+  const [a] = await guests(n, 1);
+  for (const stage of ["fragancia", "aroma", "caliente"]) assert.equal((await n.stage(stage)).statusCode, 200);
+  assert.equal((await n.stage("tibio")).statusCode, (await n.stage("nada")).statusCode);
+  assert.equal((await n.picks(a, "tibio", 1, [MORA])).statusCode, (await n.picks(a, "nada", 1, [MORA])).statusCode);
+  assert.equal((await n.stage("frio")).statusCode, 200);
+  assert.equal((await n.stage("cierre")).statusCode, 200);
+});
+
+test("stored tibio data is folded into frío when the database opens", () => {
+  const dir = mkdtempSync(join(tmpdir(), "guates-tibio-"));
+  const path = join(dir, "test.db");
+  try {
+    let db = openDb(path);
+    const at = "2026-12-04T20:00:00.000Z";
+    const sessionId = db
+      .prepare(
+        `INSERT INTO cata_sessions (code, room_key, name, status, words, version, created_at, updated_at, vocabulary, format, stage)
+         VALUES ('TIBIO1', 'llave', 'Cata vieja', 'abierta', '[]', 1, ?, ?, 'rueda', 'momentos', 'tibio')`,
+      )
+      .run(at, at).lastInsertRowid;
+    const coffeeId = db
+      .prepare("INSERT INTO cata_coffees (session_id, position, source, name, state) VALUES (?, 1, 'otro', 'Lote', 'cerrado')")
+      .run(sessionId).lastInsertRowid;
+    const guest = (name) =>
+      db.prepare("INSERT INTO cata_guests (session_id, name, token_hash, joined_at) VALUES (?, ?, ?, ?)").run(sessionId, name, `hash-${name}`, at).lastInsertRowid;
+    const A = guest("Ana");
+    const B = guest("Beto");
+    const save = (guestId, moment, words) =>
+      db
+        .prepare("INSERT INTO cata_moment_answers (guest_id, coffee_id, moment, words, updated_at) VALUES (?, ?, ?, ?, ?)")
+        .run(guestId, coffeeId, moment, JSON.stringify(words), at);
+    save(A, "tibio", [MORA, FRESA]);
+    save(A, "frio", [MORA, MIEL]);
+    save(B, "tibio", [ZORRILLO]);
+    db.prepare("INSERT INTO cata_stage_done (guest_id, stage) VALUES (?, 'tibio')").run(A);
+    const version = db.prepare("PRAGMA user_version").get().user_version;
+    db.exec(`PRAGMA user_version = ${version - 1}`);
+    db.close();
+
+    const check = () => {
+      const session = db.prepare("SELECT stage FROM cata_sessions WHERE id = ?").get(sessionId);
+      const wordsOf = (guestId, moment) =>
+        JSON.parse(db.prepare("SELECT words FROM cata_moment_answers WHERE guest_id = ? AND moment = ?").get(guestId, moment).words);
+      const count = (sql) => db.prepare(sql).get().n;
+      assert.equal(session.stage, "frio");
+      assert.deepEqual([...wordsOf(A, "frio")].sort(), [FRESA, MIEL, MORA].sort());
+      assert.deepEqual(wordsOf(B, "frio"), [ZORRILLO]);
+      assert.equal(count("SELECT count(*) n FROM cata_moment_answers WHERE moment = 'tibio'"), 0);
+      assert.equal(count("SELECT count(*) n FROM cata_stage_done WHERE stage = 'tibio'"), 0);
+      assert.equal(count("SELECT count(*) n FROM cata_moment_answers"), 2);
+      assert.equal(db.prepare("PRAGMA user_version").get().user_version, version);
+    };
+    db = openDb(path);
+    check();
+    db.close();
+
+    db = openDb(path);
+    check();
+    db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

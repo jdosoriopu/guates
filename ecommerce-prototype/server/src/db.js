@@ -187,6 +187,17 @@ const MIGRATIONS = [
     stage TEXT NOT NULL,
     PRIMARY KEY (guest_id, stage)
   );`,
+  // Tibio left the night: its picks join frío as a union, and anything parked on it moves to frío.
+  `INSERT INTO cata_moment_answers (guest_id, coffee_id, moment, words, updated_at)
+    SELECT guest_id, coffee_id, 'frio', words, updated_at FROM cata_moment_answers WHERE moment = 'tibio'
+    ON CONFLICT (guest_id, coffee_id, moment) DO UPDATE SET words = (
+      SELECT json_group_array(value) FROM (
+        SELECT value FROM json_each(cata_moment_answers.words) UNION SELECT value FROM json_each(excluded.words)
+      )
+    );
+  DELETE FROM cata_moment_answers WHERE moment = 'tibio';
+  DELETE FROM cata_stage_done WHERE stage = 'tibio';
+  UPDATE cata_sessions SET stage = 'frio' WHERE stage = 'tibio';`,
 ];
 
 // Seeds run only on empty tables so owner edits are never overwritten.
