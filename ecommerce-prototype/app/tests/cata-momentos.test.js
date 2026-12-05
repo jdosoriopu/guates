@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createDrafts, EMPTY } from "../src/cata/drafts.js";
 import { guestScreen, onlyYours } from "../src/cata/guest-logic.js";
 import { STAGE_COPY, listoLabel } from "../src/cata/stages.js";
+import { MOMENTS } from "../generated/cata-stages.js";
 import { knownGroup } from "../src/cata/wheel-logic.js";
 import { roomKeyOf, roomScreen } from "../src/cata/room-logic.js";
 import {
@@ -38,14 +39,19 @@ test("the copy of each stage is the spec's", () => {
   assert.equal(STAGE_COPY.aroma.question(3), "¿A qué huele ahora el café 3?");
   assert.equal(STAGE_COPY.aroma.note, "La costra es la capa de café que queda flotando.");
   assert.equal(STAGE_COPY.caliente.question(1), "¿A qué sabe el café 1?");
-  assert.equal(STAGE_COPY.tibio.gloss, "");
   assert.equal(STAGE_COPY.frio.name, "Frío");
   assert.equal(STAGE_COPY.frio.question(2), "Ya frío, ¿a qué sabe el café 2?");
   assert.deepEqual(STAGE_COPY.cierre, { name: "Cierre", gloss: "" });
   assert.deepEqual(
-    ["fragancia", "aroma", "caliente", "tibio", "frio", "cierre"].map(listoLabel),
-    ["Listo con la fragancia", "Listo con el aroma", "Listo con el café caliente", "Listo con el café tibio", "Listo con el café frío", "Listo"],
+    ["fragancia", "aroma", "caliente", "frio", "cierre"].map(listoLabel),
+    ["Listo con la fragancia", "Listo con el aroma", "Listo con el café caliente", "Listo con el café frío", "Listo"],
   );
+});
+
+test("the night has four moments and five parts", () => {
+  assert.deepEqual(MOMENTS, ["fragancia", "aroma", "caliente", "frio"]);
+  assert.equal("tibio" in STAGE_COPY, false);
+  assert.equal(listoLabel("tibio"), "Listo");
 });
 
 test("draft keys round-trip", () => {
@@ -56,7 +62,7 @@ test("draft keys round-trip", () => {
   assert.deepEqual(parseKey(draftKey(2, "aroma")), { position: 2, moment: "aroma" });
   assert.deepEqual(parseKey(listoKey("frio")), { listo: "frio" });
   assert.equal(stageOfKey(2), "cierre");
-  assert.equal(stageOfKey("2:tibio"), "tibio");
+  assert.equal(stageOfKey("2:caliente"), "caliente");
   assert.equal(stageOfKey("listo:frio"), "frio");
 });
 
@@ -70,14 +76,14 @@ test("drafts report moment keys as strings and coffee keys as numbers", () => {
 
 test("the screen follows the stage, then the coffee being shown", () => {
   assert.equal(momentScreen(at(null)), "waiting");
-  assert.equal(momentScreen(at("tibio")), "moment");
+  assert.equal(momentScreen(at("caliente")), "moment");
   assert.equal(momentScreen(at("cierre")), "cierre");
   assert.equal(momentScreen(at("resultados")), "results");
   const shown = (state) => at("resultados", { current: 1, coffees: [{ position: 1, state }] });
   assert.equal(momentScreen(shown("recuento")), "count");
   assert.equal(momentScreen(shown("revelado")), "reveal");
 
-  assert.equal(guestScreen(at("tibio"), true), "moment");
+  assert.equal(guestScreen(at("caliente"), true), "moment");
   assert.equal(guestScreen(shown("recuento"), true), "count");
   assert.equal(guestScreen(at("frio", { status: "terminada" }), true), "summary");
   assert.equal(guestScreen(at("frio"), false), "join");
@@ -359,7 +365,7 @@ test("a stale wheel drops unknown families from the strips and unknown surprises
       },
       { moment: "frio", people: 0, families: [] },
     ],
-    surpriseMoments: { [ROSA]: "frio", "no/en/esta-rueda": "tibio" },
+    surpriseMoments: { [ROSA]: "frio", "no/en/esta-rueda": "caliente" },
   };
   const known = knownGroup(group);
   assert.deepEqual(known.moments[0].families, [{ id: "afrutado", count: 2, words: [{ id: MORA, count: 2 }] }]);
@@ -374,14 +380,13 @@ test("the guest's own moments come from the drafts, else from the server, and on
   drafts.adopt("1:fragancia", { words: [MORA] });
   drafts.set("1:frio", { words: [ROSA, MIEL] });
   drafts.markPartly("1:frio", { words: [ROSA] });
-  drafts.set("1:tibio", { words: [FRESA] });
-  drafts.markMissed("1:tibio");
+  drafts.set("1:caliente", { words: [FRESA] });
+  drafts.markMissed("1:caliente");
   const coffee = { position: 1, answers: { ...EMPTY, liking: 4 }, moments: { fragancia: [FRESA], aroma: [MIEL] } };
   const own = momentOwn(coffee, drafts);
   assert.deepEqual(own.moments.fragancia.words, [MORA]);
   assert.deepEqual(own.moments.aroma.words, [MIEL]);
-  assert.deepEqual(own.moments.caliente.words, []);
-  assert.equal(own.moments.tibio.missed, true);
+  assert.equal(own.moments.caliente.missed, true);
   assert.deepEqual(own.moments.frio.counted.words, [ROSA]);
   assert.equal(own.liking, 4);
   assert.deepEqual(own.words.sort(), [MORA, MIEL, FRESA, ROSA].sort());
@@ -389,7 +394,7 @@ test("the guest's own moments come from the drafts, else from the server, and on
   assert.deepEqual(onlyYours(own, { surprises: [FRESA, ROSA] }), [ROSA]);
 
   const late = momentOwn({ position: 2, answers: null, moments: {} }, drafts);
-  assert.deepEqual(Object.keys(late.moments), ["fragancia", "aroma", "caliente", "tibio", "frio"]);
+  assert.deepEqual(Object.keys(late.moments), ["fragancia", "aroma", "caliente", "frio"]);
   assert.deepEqual(late.words, []);
 });
 
@@ -397,8 +402,8 @@ test("the room follows the stage and then the coffee being shown", () => {
   const room = (stage, extra = {}) => ({ session: { status: "abierta", format: "momentos", stage }, current: null, count: null, reveal: null, ...extra });
   assert.equal(roomScreen(room(null)), "waiting");
   assert.equal(roomScreen(room("fragancia")), "stage");
-  assert.equal(roomScreen(room("tibio")), "stage");
-  assert.equal(roomKeyOf(room("tibio")), "stage:tibio");
+  assert.equal(roomScreen(room("caliente")), "stage");
+  assert.equal(roomKeyOf(room("caliente")), "stage:caliente");
   assert.equal(roomKeyOf(room("aroma")), "stage:aroma");
   assert.equal(roomScreen(room("cierre")), "stage");
   assert.equal(roomScreen(room("resultados")), "results");
@@ -432,17 +437,26 @@ test("own moments take each moment's picks as an array, with notes and shared ma
     notes: { frio: "No alcanzó a entrar en el resultado del grupo." },
     shared: (id) => id === MORA,
   });
-  assert.equal(html.match(/<svg /g).length, 5);
-  assert.equal(html.match(/aria-label="Tu taza, vacía"/g).length, 3);
+  assert.equal(html.match(/<svg /g).length, 4);
+  assert.equal(html.match(/aria-label="Tu taza, vacía"/g).length, 2);
   assert.match(html, /aria-label="Tu taza: mora"/);
   assert.match(html, /<li class="cata-flavour is-shared"[^>]*>mora<span class="cata-sr"> \(también lo encontró el grupo\)<\/span><\/li>/);
   assert.match(html, /<li class="cata-flavour"[^>]*>rosa<\/li>/);
   assert.equal(html.match(/No alcanzó a entrar en el resultado del grupo\./g).length, 1);
   const bare = await render("/src/cata/RevealCard.jsx", "OwnMoments", { own: {} });
-  assert.equal(bare.match(/aria-label="Tu taza, vacía"/g).length, 5);
+  assert.equal(bare.match(/aria-label="Tu taza, vacía"/g).length, 4);
 });
 
-test("the summary keeps five empty cups for a coffee skipped by moments, and the cafes summary is unchanged", async () => {
+test("the progress mark has five parts, the cierre last", async () => {
+  const frio = await render("/src/cata/MomentSheet.jsx", "StageMark", { stage: "frio" });
+  assert.equal(frio.match(/class="cata-moment-part[" ]/g).length, 5);
+  assert.equal(frio.match(/is-on/g).length, 4);
+  assert.match(frio, />4 de 5</);
+  const cierre = await render("/src/cata/MomentSheet.jsx", "StageMark", { stage: "cierre" });
+  assert.match(cierre, />5 de 5</);
+});
+
+test("the summary keeps four empty cups for a coffee skipped by moments, and the cafes summary is unchanged", async () => {
   const drafts = newDrafts();
   drafts.set("1:fragancia", { words: [MORA] });
   const skipped = { position: 2, state: "pendiente", identity: { name: "Lote 2" }, group: null, answers: null, moments: {} };
@@ -456,7 +470,7 @@ test("the summary keeps five empty cups for a coffee skipped by moments, and the
   });
   const cards = html.split("<article").slice(1);
   assert.equal(cards.length, 2);
-  assert.equal(cards[1].match(/aria-label="Tu taza, vacía"/g)?.length, 5);
+  assert.equal(cards[1].match(/aria-label="Tu taza, vacía"/g)?.length, 4);
   assert.doesNotMatch(cards[1], /No alcanzaste a probarlo/);
   assert.match(cards[0], /aria-label="Tu taza: mora"/);
 

@@ -9,11 +9,11 @@ import { WheelStep } from "./WheelStep.jsx";
 import "./moments.css";
 
 const STATUS = { saving: "Guardando…", saved: "Guardado" };
-const PARTS = STAGES.slice(0, 6);
+const PARTS = STAGES.slice(0, -1);
 const MOMENT = { ground: "crema-de-papel", ink: "cafe-de-origen" };
 const PANEL = "cata-moment-panel";
 
-// The six-part progress mark and the stage's name, shared by the moments and the cierre.
+// The progress mark, one part per stage up to the cierre, and the stage's name, shared by the moments and the cierre.
 export function StageMark({ stage }) {
   const copy = STAGE_COPY[stage];
   const index = PARTS.indexOf(stage);

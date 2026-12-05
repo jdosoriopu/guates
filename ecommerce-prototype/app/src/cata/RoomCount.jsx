@@ -2,6 +2,7 @@ import React from "react";
 import { Beans } from "./Beans.jsx";
 import { Flavour } from "./Flavour.jsx";
 import { SCALES, surpriseText } from "./GroupPicture.jsx";
+import { MOMENTS } from "../../generated/cata-stages.js";
 import { MomentStrips } from "./MomentStrips.jsx";
 import { decimal } from "./guest-logic.js";
 import { beatClass, useBeats } from "./motion.js";
@@ -10,7 +11,7 @@ import { entryOf, familyBars, fillOf, knownGroup, labelOf } from "./wheel-logic.
 
 const FEEL = [...SCALES, ["liking", "Gustó"]];
 
-const MOMENT_ROWS = 5;
+const MOMENT_ROWS = MOMENTS.length;
 
 function Feel({ group, feel, className }) {
   return (
@@ -28,7 +29,7 @@ function Feel({ group, feel, className }) {
   );
 }
 
-// A cata by moments: five strips from fragancia to frío, then the surprises with their moment, then how it felt.
+// A cata by moments: one strip per moment from fragancia to frío, then the surprises with their moment, then how it felt.
 function RoomMoments({ position, group, play }) {
   const surprise = group.surprises.length > 0;
   const feel = FEEL.filter(([k]) => group[k] != null);

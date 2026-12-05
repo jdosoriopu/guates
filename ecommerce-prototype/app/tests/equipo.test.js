@@ -141,8 +141,7 @@ test("the host's button walks the stages, then the coffees, then ends", () => {
   assert.deepEqual(nextAction(night(null)), { kind: "etapa", stage: "fragancia", label: "Empezar fragancia" });
   assert.deepEqual(nextAction(night("fragancia")), { kind: "etapa", stage: "aroma", label: "Empezar aroma" });
   assert.deepEqual(nextAction(night("aroma")), { kind: "etapa", stage: "caliente", label: "Empezar caliente" });
-  assert.deepEqual(nextAction(night("caliente")), { kind: "etapa", stage: "tibio", label: "Empezar tibio" });
-  assert.deepEqual(nextAction(night("tibio")), { kind: "etapa", stage: "frio", label: "Empezar frío" });
+  assert.deepEqual(nextAction(night("caliente")), { kind: "etapa", stage: "frio", label: "Empezar frío" });
   assert.deepEqual(nextAction(night("frio")), { kind: "etapa", stage: "cierre", label: "Empezar el cierre" });
   assert.deepEqual(nextAction(night("cierre")), { kind: "etapa", stage: "resultados", label: "Mostrar resultados" });
   assert.deepEqual(nextAction(night("resultados")), { kind: "recuento", position: 1, label: "Mostrar lo que encontró la sala" });

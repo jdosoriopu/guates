@@ -9,7 +9,6 @@ const STAGE_BUTTON = {
   fragancia: "Empezar fragancia",
   aroma: "Empezar aroma",
   caliente: "Empezar caliente",
-  tibio: "Empezar tibio",
   frio: "Empezar frío",
   cierre: "Empezar el cierre",
   resultados: "Mostrar resultados",
