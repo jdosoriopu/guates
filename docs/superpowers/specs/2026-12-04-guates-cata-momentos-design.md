@@ -12,7 +12,7 @@ Jefferson, who hosts the catas, tried the companion and said it does not follow 
 
 1. **Fragancia:** the ground coffee, dry. Guests note what each coffee smells of.
 2. **Aroma:** water goes in, the coffee sits for four minutes, the crust (the layer of coffee floating on top) is broken, and guests note what each coffee smells of now.
-3. **Caliente, frío:** guests taste every coffee three times as it cools and note what they find each time.
+3. **Caliente, frío:** guests taste every coffee twice as it cools and note what they find each time.
 
 In his words: "en la cata se prueban todos los cafés al tiempo", "que sea como un wizard que uno pueda pasar de un café a otro", "respetando las fases", "el admin que decida cuando puede iniciar cada fase", "que pueda iniciar la fase de todos los cafés, es grupal". At the end "se revisa cuántos coincidieron, cuántos no, en cada una de las etapas", with "una calificación de qué tanto le gusta ese café, para saber entre los participantes cuál fue el preferido".
 
@@ -22,7 +22,7 @@ So the evening turns ninety degrees: the host moves the room through moments, no
 
 - The host starts each moment for all the coffees with one tap, and decides when the room moves on.
 - Within a moment a guest moves between the coffees freely, one tap to switch, with the flavour wheel always at hand.
-- At the end, each coffee's result shows what the room found at each of the five moments, then who the coffee was.
+- At the end, each coffee's result shows what the room found at each of the four moments, then who the coffee was.
 - The room still learns which coffee it liked most.
 - Still easy for a beginner with a cup in one hand: nothing required, nothing scored, nobody singled out.
 
@@ -57,7 +57,7 @@ So the evening turns ninety degrees: the host moves the room through moments, no
 ## Approaches
 
 1. **A stage on the session, and one answer per guest, coffee and moment (chosen by Juan).** The session records which moment the evening is in and the host's button moves it forward. A new table holds the wheel picks per guest, coffee and moment. The scales, liking and free text stay in today's answer row, filled in at the closing step. At the results each coffee goes through today's `recuento` and `revelado`. Trade-off: a new table and a second kind of save on the phone.
-2. **The five moments packed inside today's answer row.** No new table, but every save rewrites all five moments, so the server must protect the locked ones on each write, "listo" per moment has nowhere to live, and counting means unpacking every row.
+2. **The four moments packed inside today's answer row.** No new table, but every save rewrites all four moments, so the server must protect the locked ones on each write, "listo" per moment has nowhere to live, and counting means unpacking every row.
 3. **Each coffee-in-a-moment as its own "coffee" in today's machine.** Reuses open and lock, but the reveal, the summary and the blind rule all assume one row is one coffee.
 
 ## Decisions
@@ -79,7 +79,7 @@ The session gains a **stage**. In order:
 | `resultados` | Mostrar resultados | wait; the host shows the coffees one by one |
 | (finished) | Terminar la cata | summary |
 
-- The first five stages are **the moments**. The stage names in Spanish are *(my call)*.
+- The first four stages are **the moments**. The stage names in Spanish are *(my call)*.
 - **The cierre is a stage of its own that the host starts**, after frío. Juan accepted this as proposed; Jefferson has not seen it. Plan for it as written. The ordered list of stages, and what each one accepts as a save, live in one place on the server so that folding the cierre into frío later is a small change there *(my call)*.
 - **Entering a stage locks the one before it** for everyone. The host cannot go back *(my call)*.
 - Stages go strictly in order; none can be skipped *(my call)*. A host who wants to skip one starts it and moves on.
@@ -117,7 +117,7 @@ todo lo que encuentres.
 [ ← Café 1 ]                      [ Café 3 → ]
 ```
 
-- **Stage mark:** a six-part progress mark and the stage's name with a short gloss ("en seco") at the top *(my call: six parts, the cierre included)*.
+- **Stage mark:** a five-part progress mark and the stage's name with a short gloss ("en seco") at the top *(my call: five parts, the cierre included)*.
 - **Coffee tabs:** one per coffee, each showing that coffee's small cup for this moment (empty until something is picked), so the row shows which coffees are still untouched. One tap switches coffee. The guest can go to any coffee in any order and come back. With more coffees than fit, the row scrolls sideways and keeps the current tab in view *(my call)*.
 - **The body is today's wheel step** for the chosen coffee: the nine family tiles, the family sheet, *tu taza* and its pills, unchanged. Its ground stays `crema-de-papel` for every moment, so the colours of the wheel read *(my call)*.
 - **Bottom buttons:** previous coffee and next coffee. On the last coffee the primary button is **Listo con la fragancia** (with the stage's name). After it, today's "Listo." screen with "Cambiar mis respuestas", until the host starts the next stage; then the phone moves on by itself, landing on Café 1.
@@ -138,7 +138,7 @@ todo lo que encuentres.
 
 *(My calls.)*
 
-- The same coffee tabs. Each tab's cup shows everything the guest picked for that coffee across the five moments, to help them remember which coffee was which.
+- The same coffee tabs. Each tab's cup shows everything the guest picked for that coffee across the four moments, to help them remember which coffee was which.
 - For each coffee, today's two steps in order: "¿Cómo lo sientes?" (the three scales) and "¿Qué tanto te gustó?" (liking and "tus palabras"), with their grounds, lines and bean scales as today. After the second step the button goes to the next coffee; on the last coffee it is **Listo**.
 
 ### 5. Saving and bad signal
@@ -153,8 +153,8 @@ todo lo que encuentres.
 
 A coffee's picture has two layers:
 
-- **The coffee as a whole.** For each guest, the union of their picks for that coffee across the five moments, each entry once. Today's counting runs on those unions and gives today's fields: families with counts and top words, word counts, surprises. So "Y la sala dijo", the phone's "solo tú", the shared-word marks and the night's family keep working without new rules, and a guest who said "mora" in three moments counts once.
-- **Per moment.** For each of the five moments: how many guests noted anything for this coffee in that moment, and the families they found, each with its count (a guest once per family) and its most picked word in that moment, ranked by count, ties in the wheel's order.
+- **The coffee as a whole.** For each guest, the union of their picks for that coffee across the four moments, each entry once. Today's counting runs on those unions and gives today's fields: families with counts and top words, word counts, surprises. So "Y la sala dijo", the phone's "solo tú", the shared-word marks and the night's family keep working without new rules, and a guest who said "mora" in three moments counts once.
+- **Per moment.** For each of the four moments: how many guests noted anything for this coffee in that moment, and the families they found, each with its count (a guest once per family) and its most picked word in that moment, ranked by count, ties in the wheel's order.
 - **People** for the coffee is every guest who saved anything for it, in any moment or at the cierre.
 - **Surprises** come from the whole-coffee layer, so "solo una persona encontró zorrillo" stays true across the night. Each carries the first moment in which that guest picked it, to show "zorrillo, en frío".
 - **Averages** of dulzor, acidez, cuerpo and liking come from the cierre rows, as today.
@@ -171,7 +171,6 @@ Café 2: lo que encontró la sala                     12 personas
 Fragancia   [ Dulce 7 · miel      | Nueces y cacao 5 · chocolate | Floral 3 ]
 Aroma       [ Afrutado 6 · fresa  | Dulce 6 · caramelizado | Floral 4 · rosa ]
 Caliente    [ Afrutado 8 · mora        | Dulce 5 · miel | Tostado 2 ]
-Tibio       [ Afrutado 9 · mora           | Ácido 4 | Dulce 3 ]
 Frío        [ Afrutado 7 · naranja  | Ácido y fermentado 6 · avinado | Otros 1 ]
 solo una persona encontró: zorrillo, en frío   Dulzor 3,8 · Acidez 3,1 · Cuerpo 2,4
 ```
@@ -185,10 +184,10 @@ solo una persona encontró: zorrillo, en frío   Dulzor 3,8 · Acidez 3,1 · Cue
 
 ### 8. The phone at the results and in the summary
 
-- **Recount:** today's cue ("Esto encontró la sala. Si hay pantalla, mírala."), then the five strips stacked for a narrow screen, the surprises and how it felt. Then "Lo que encontraste tú": five small cups in a row, one per moment, each labelled, with that moment's words as coloured pills under it *(my call)*; then the guest's scales, liking and free text.
+- **Recount:** today's cue ("Esto encontró la sala. Si hay pantalla, mírala."), then the four strips stacked for a narrow screen, the surprises and how it felt. Then "Lo que encontraste tú": four small cups in a row, one per moment, each labelled, with that moment's words as coloured pills under it *(my call)*; then the guest's scales, liking and free text.
 - **Reveal:** today's card, with the same two blocks.
 - **Before a coffee is shown** the guest sees a waiting screen; between coffees, the last one shown, as today.
-- **Summary:** each coffee in order with its identity, the five strips and the guest's five cups.
+- **Summary:** each coffee in order with its identity, the four strips and the guest's four cups.
 
 ### 9. The host's live view
 

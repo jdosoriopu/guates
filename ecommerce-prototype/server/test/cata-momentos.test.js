@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -576,6 +577,7 @@ test("tibio is no longer a stage", async () => {
   for (const stage of ["fragancia", "aroma", "caliente"]) assert.equal((await n.stage(stage)).statusCode, 200);
   assert.equal((await n.stage("tibio")).statusCode, (await n.stage("nada")).statusCode);
   assert.equal((await n.picks(a, "tibio", 1, [MORA])).statusCode, (await n.picks(a, "nada", 1, [MORA])).statusCode);
+  assert.equal((await n.listo(a, "tibio")).statusCode, (await n.listo(a, "nada")).statusCode);
   assert.equal((await n.stage("frio")).statusCode, 200);
   assert.equal((await n.stage("cierre")).statusCode, 200);
 });
@@ -608,6 +610,34 @@ test("stored tibio data is folded into frío when the database opens", () => {
     save(B, "tibio", [ZORRILLO]);
     db.prepare("INSERT INTO cata_stage_done (guest_id, stage) VALUES (?, 'tibio')").run(A);
     const version = db.prepare("PRAGMA user_version").get().user_version;
+    const versionOf = (id) => db.prepare("SELECT version FROM cata_sessions WHERE id = ?").get(id).version;
+    const parked = (code, stage, v) =>
+      db
+        .prepare(
+          `INSERT INTO cata_sessions (code, room_key, name, status, words, version, created_at, updated_at, vocabulary, format, stage)
+           VALUES (?, 'llave', 'Cata', 'abierta', '[]', ?, ?, ?, 'rueda', 'momentos', ?)`,
+        )
+        .run(code, v, at, at, stage).lastInsertRowid;
+    const answersOnly = parked("TIBIO2", "frio", 4);
+    const answersOnlyGuest = db
+      .prepare("INSERT INTO cata_guests (session_id, name, token_hash, joined_at) VALUES (?, 'Caro', 'hash-caro', ?)")
+      .run(answersOnly, at).lastInsertRowid;
+    const answersOnlyCoffee = db
+      .prepare("INSERT INTO cata_coffees (session_id, position, source, name, state) VALUES (?, 1, 'otro', 'Lote', 'cerrado')")
+      .run(answersOnly).lastInsertRowid;
+    db.prepare("INSERT INTO cata_moment_answers (guest_id, coffee_id, moment, words, updated_at) VALUES (?, ?, 'tibio', ?, ?)").run(
+      answersOnlyGuest,
+      answersOnlyCoffee,
+      JSON.stringify([MIEL]),
+      at,
+    );
+    const doneOnly = parked("TIBIO3", "caliente", 6);
+    const doneOnlyGuest = db
+      .prepare("INSERT INTO cata_guests (session_id, name, token_hash, joined_at) VALUES (?, 'Dani', 'hash-dani', ?)")
+      .run(doneOnly, at).lastInsertRowid;
+    db.prepare("INSERT INTO cata_stage_done (guest_id, stage) VALUES (?, 'tibio')").run(doneOnlyGuest);
+    const untouched = parked("SINTIB", "frio", 5);
+    const before = { tibio: versionOf(sessionId), answersOnly: versionOf(answersOnly), doneOnly: versionOf(doneOnly), untouched: versionOf(untouched) };
     db.exec(`PRAGMA user_version = ${version - 1}`);
     db.close();
 
@@ -621,8 +651,13 @@ test("stored tibio data is folded into frío when the database opens", () => {
       assert.deepEqual(wordsOf(B, "frio"), [ZORRILLO]);
       assert.equal(count("SELECT count(*) n FROM cata_moment_answers WHERE moment = 'tibio'"), 0);
       assert.equal(count("SELECT count(*) n FROM cata_stage_done WHERE stage = 'tibio'"), 0);
-      assert.equal(count("SELECT count(*) n FROM cata_moment_answers"), 2);
+      assert.deepEqual(wordsOf(answersOnlyGuest, "frio"), [MIEL]);
+      assert.equal(count("SELECT count(*) n FROM cata_moment_answers"), 3);
       assert.equal(db.prepare("PRAGMA user_version").get().user_version, version);
+      assert.equal(versionOf(sessionId), before.tibio + 1);
+      assert.equal(versionOf(answersOnly), before.answersOnly + 1);
+      assert.equal(versionOf(doneOnly), before.doneOnly + 1);
+      assert.equal(versionOf(untouched), before.untouched);
     };
     db = openDb(path);
     check();
@@ -630,6 +665,46 @@ test("stored tibio data is folded into frío when the database opens", () => {
 
     db = openDb(path);
     check();
+    db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("polls left open on a stored tibio cata see frío after the database opens", () => {
+  const dir = mkdtempSync(join(tmpdir(), "guates-tibio-poll-"));
+  const path = join(dir, "test.db");
+  try {
+    let db = openDb(path);
+    const at = "2026-12-04T20:00:00.000Z";
+    const sessionId = db
+      .prepare(
+        `INSERT INTO cata_sessions (code, room_key, name, status, words, version, created_at, updated_at, vocabulary, format, stage)
+         VALUES ('TIBIOP', 'llave', 'Cata vieja', 'abierta', '[]', 7, ?, ?, 'rueda', 'momentos', 'tibio')`,
+      )
+      .run(at, at).lastInsertRowid;
+    db.prepare("INSERT INTO cata_coffees (session_id, position, source, name, state) VALUES (?, 1, 'otro', 'Lote', 'cerrado')").run(sessionId);
+    const token = "token-de-ana";
+    db.prepare("INSERT INTO cata_guests (session_id, name, token_hash, joined_at) VALUES (?, 'Ana', ?, ?)").run(
+      sessionId,
+      createHash("sha256").update(token).digest("hex"),
+      at,
+    );
+    const version = db.prepare("PRAGMA user_version").get().user_version;
+    db.exec(`PRAGMA user_version = ${version - 1}`);
+    db.close();
+
+    db = openDb(path);
+    const { catalog, clock } = makeDeps();
+    const cata = createCata({ db, catalog, now: clock.now });
+    const guest = cata.guestState("TIBIOP", token, "7");
+    assert.equal(guest.session.stage, "frio");
+    assert.equal(guest.version, 8);
+    const roomView = cata.roomState("TIBIOP", "llave", "7");
+    assert.equal(roomView.session.stage, "frio");
+    assert.equal(roomView.version, 8);
+    assert.equal(cata.guestState("TIBIOP", token, "8"), null);
+    assert.equal(cata.roomState("TIBIOP", "llave", "8"), null);
     db.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });

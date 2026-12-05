@@ -188,7 +188,12 @@ const MIGRATIONS = [
     PRIMARY KEY (guest_id, stage)
   );`,
   // Tibio left the night: its picks join frío as a union, and anything parked on it moves to frío.
-  `INSERT INTO cata_moment_answers (guest_id, coffee_id, moment, words, updated_at)
+  // Every touched session moves its version first, so polls holding the old one get the new state.
+  `UPDATE cata_sessions SET version = version + 1 WHERE stage = 'tibio' OR id IN (
+    SELECT g.session_id FROM cata_guests g JOIN cata_moment_answers m ON m.guest_id = g.id WHERE m.moment = 'tibio'
+    UNION SELECT g.session_id FROM cata_guests g JOIN cata_stage_done d ON d.guest_id = g.id WHERE d.stage = 'tibio'
+  );
+  INSERT INTO cata_moment_answers (guest_id, coffee_id, moment, words, updated_at)
     SELECT guest_id, coffee_id, 'frio', words, updated_at FROM cata_moment_answers WHERE moment = 'tibio'
     ON CONFLICT (guest_id, coffee_id, moment) DO UPDATE SET words = (
       SELECT json_group_array(value) FROM (
