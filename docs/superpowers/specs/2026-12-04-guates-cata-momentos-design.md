@@ -103,8 +103,8 @@ The session gains a **stage**. In order:
 Decided with Juan from two mockups: **A, un café a la vez**.
 
 ```
-▬ ▭ ▭ ▭ ▭ ▭
-Fragancia · en seco                    1 de 6
+▬ ▭ ▭ ▭ ▭
+Fragancia · en seco                    1 de 5
 [ (taza) Café 1 ] [ (taza) Café 2 ] [ Café 3 ] [ Café 4 ]
 primero, la nariz
 ¿A qué huele el café 2?
