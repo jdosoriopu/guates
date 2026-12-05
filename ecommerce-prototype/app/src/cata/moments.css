@@ -151,16 +151,20 @@
 }
 .cata-strip-family {
   flex: 0 1 auto;
-  font: 700 1em/inherit var(--font-slab);
+  font-family: var(--font-slab);
+  font-weight: 700;
 }
 .cata-strip-count {
   flex: none;
-  font: 700 1em/inherit var(--font-sans);
+  font-family: var(--font-sans);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 .cata-strip-word {
   flex: 0 1000 auto;
-  font: 400 0.93em/inherit var(--font-sans);
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: 0.93em;
 }
 /* A narrow segment drops its word first, then its family's name; ems keep the room size in step. */
 @container (max-width: 10.5em) {

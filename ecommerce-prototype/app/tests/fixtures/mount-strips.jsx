@@ -33,7 +33,9 @@ export function mountStrips({ families, widths, sizes = ["phone", "room"] }) {
     const em = parseFloat(style.fontSize);
     // Container queries read the content box: the segment less its padding.
     const inner = seg.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const font = (el) => el && (({ fontFamily, fontWeight, fontSize }) => ({ fontFamily, fontWeight, fontSize: parseFloat(fontSize) }))(getComputedStyle(el));
     return {
+      fonts: { family: font(seg.querySelector(".cata-strip-family")), count: font(count), word: font(seg.querySelector(".cata-strip-word")) },
       size: seg.closest("[data-size]").dataset.size,
       family: seg.querySelector(".cata-strip-family")?.textContent,
       width: box.width,

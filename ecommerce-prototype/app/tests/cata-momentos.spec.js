@@ -477,4 +477,13 @@ test("a narrow segment drops its word, then its family, and never its count", as
     if (s.wordShown) seen.both = true;
   }
   expect(seen).toEqual({ word: true, family: true, both: true });
+  // Slab for the family's name, Roboto for the count and the word, the word a size smaller.
+  for (const size of ["phone", "room"]) {
+    const { fonts } = segments.find((s) => s.size === size);
+    expect(fonts.family.fontFamily, size).toMatch(/^"?Roboto Slab"?/);
+    expect(Number(fonts.family.fontWeight), size).toBeGreaterThanOrEqual(700);
+    expect(fonts.count.fontFamily, size).toMatch(/^"?Roboto"?,/);
+    expect(fonts.word.fontFamily, size).toMatch(/^"?Roboto"?,/);
+    expect(fonts.word.fontSize, size).toBeLessThan(fonts.family.fontSize);
+  }
 });
