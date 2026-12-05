@@ -4,7 +4,7 @@ import { createDrafts } from "./drafts.js";
 import { coffeeOpen, guestScreen, leaveCata, nameStore, reconcile } from "./guest-logic.js";
 import { safeStorage } from "./storage.js";
 import { createSaveQueue } from "./save-queue.js";
-import { draftKey, keyOpen, listoKey, momentOwn, parseKey, reconcileMoments } from "./moment-logic.js";
+import { draftKey, keyOpen, listoKey, listoWaitsFor, momentOwn, parseKey, reconcileMoments } from "./moment-logic.js";
 import { MomentSheet } from "./MomentSheet.jsx";
 import { CierreSheet } from "./CierreSheet.jsx";
 import { usePolling } from "./usePolling.js";
@@ -79,6 +79,7 @@ function GuestSession({ code, token, drafts, persistent, guestName, notice, focu
           return cataApi.save(code, token, position, answers, opts);
         },
         isOpen: (key) => (byMoments(latest.current) ? keyOpen(latest.current, key) : coffeeOpen(latest.current, key)),
+        waitFor: (key) => listoWaitsFor(drafts, key),
         persistent,
         onStatus: setSave,
         onRemoved,

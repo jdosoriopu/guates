@@ -123,6 +123,52 @@ test("the listo button waits for a first pick", async ({ page, browser }) => {
   await guest.context().close();
 });
 
+test("a quick last pick followed by Listo reaches the server before the listo", async ({ page, browser }) => {
+  const { id, code, guest } = await openMoment(page, browser, { name: "Cata con prisa" });
+  const order = [];
+  guest.on("request", (req) => {
+    if (req.method() === "PUT") order.push(new URL(req.url()).pathname.split("/").slice(-2).join("/"));
+  });
+  let release;
+  const held = new Promise((r) => (release = r));
+  let arrived;
+  const reached = new Promise((r) => (arrived = r));
+  await guest.route("**/momentos/fragancia/2", async (route) => {
+    arrived();
+    await held;
+    await route.continue();
+  });
+
+  await tab(guest, 2).click();
+  await pick(guest, "Dulce", "Miel");
+  await guest.getByRole("button", { name: "Listo con la fragancia", exact: true }).click();
+  await expect(guest.getByRole("heading", { name: "Listo.", exact: true })).toBeFocused();
+  await reached;
+  // While the pick is on its way the host must not see this guest as listo.
+  await guest.waitForTimeout(1500);
+  expect(await stageDone(page, id)).toBe(0);
+  release();
+  await expect.poll(() => stageDone(page, id)).toBe(1);
+  expect((await guestState(guest, code)).coffees[1].moments.fragancia).toEqual(["dulce/azucar-morena/miel"]);
+  expect(order).toEqual(["fragancia/2", "listo/fragancia"]);
+  await guest.context().close();
+});
+
+test("a cata ended early keeps five empty cups for the coffee the guest skipped", async ({ page, browser }) => {
+  const { h, guest } = await openMoment(page, browser, { name: "Cata que acaba pronto" });
+  await pick(guest, "Afrutado", "Mora");
+  await expect(guest.getByText("Guardado")).toBeVisible();
+  await h.terminar();
+
+  await expect(guest.getByRole("heading", { name: "Tu cata", level: 1 })).toBeVisible();
+  const skipped = guest.getByRole("article", { name: "Café 2 era…" });
+  await expect(ownCups(skipped)).toHaveCount(5);
+  for (let i = 0; i < 5; i++) await expect(ownCups(skipped).nth(i)).toHaveAttribute("aria-label", "Tu taza, vacía");
+  await expect(skipped.getByText("No alcanzaste a probarlo.")).toHaveCount(0);
+  await expect(ownCups(guest.getByRole("article", { name: "Café 1 era…" })).first()).toHaveAttribute("aria-label", "Tu taza: mora");
+  await guest.context().close();
+});
+
 test("a moment works from the keyboard alone", async ({ page, browser }) => {
   const { guest } = await openMoment(page, browser, { name: "Cata con teclado" });
   await tabTo(guest, tab(guest, 1));
@@ -655,6 +701,8 @@ test("a narrow segment drops its word, then its family, and never its count", as
   }
 });
 
+const finishText = (page) => page.getByText(/^¿Terminar la cata\?/);
+
 test("the host runs a whole night by moments from the dashboard", async ({ page, browser }) => {
   await login(page);
   const { id, code } = await createCata(page, { name: "Cata del anfitrión", coffees: LOTES(2), vocabulary: "rueda", format: "momentos" });
@@ -717,13 +765,12 @@ test("the host runs a whole night by moments from the dashboard", async ({ page,
   await expect(page.getByText("Café 2: la sala está viendo el resultado")).toBeVisible();
 
   await page.getByRole("button", { name: "Terminar la cata" }).click();
-  await expect(page.getByText("¿Terminar la cata? 1 café se queda sin resultado del grupo.", { exact: true })).toBeVisible();
+  // Café 2 is in recuento: finishing reveals it with its group result, so nothing is left without one.
+  await expect(finishText(page)).toHaveText("¿Terminar la cata?");
   await page.getByRole("button", { name: "Sí, terminarla" }).click();
   await expect(page.getByText("Terminada", { exact: true })).toBeVisible();
   await ana.context().close();
 });
-
-const finishText = (page) => page.getByText(/^¿Terminar la cata\?/);
 
 test("the finish confirmation counts the coffees left, or none", async ({ page }) => {
   await login(page);
@@ -737,7 +784,14 @@ test("the finish confirmation counts the coffees left, or none", async ({ page }
   await page.getByRole("button", { name: "Cancelar" }).click();
 
   for (const stage of ["aroma", "caliente", "tibio", "frio", "cierre", "resultados"]) await h.etapa(stage);
-  for (const n of [1, 2]) {
+  // Café 1 in recuento keeps its result when the cata ends; only café 2 would go without one.
+  await h.recuento(1);
+  await page.reload();
+  await page.getByRole("button", { name: "Terminar la cata" }).click();
+  await expect(finishText(page)).toHaveText("¿Terminar la cata? 1 café se queda sin resultado del grupo.");
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await h.revelar(1);
+  for (const n of [2]) {
     await h.recuento(n);
     await h.revelar(n);
   }
@@ -836,6 +890,32 @@ test("the same guest on a second phone picks up the current moment", async ({ pa
   const moments = (await guestState(second, code)).coffees[0].moments;
   expect(moments.fragancia).toEqual(["dulce/azucar-morena/miel"]);
   expect([...moments.aroma].sort()).toEqual(["afrutado/bayas/mora", "floral/flores/jazmin"].sort());
+
+  // On to the cierre: café 1's cup holds fragancia's miel, known only to the server, beside aroma's mora and jazmín.
+  for (const stage of ["caliente", "tibio", "frio", "cierre"]) await h.etapa(stage);
+  await expect(question(second, "¿Cómo lo sientes?")).toBeVisible();
+  await expect(tab(second, 1).locator("path")).toHaveCount(3);
+  await second.context().close();
+});
+
+test("a second phone opened at the cierre shows the cups of every moment", async ({ page, browser }) => {
+  const { code, h, guest } = await openMoment(page, browser, { name: "Cata que se retoma al cierre" });
+  await pick(guest, "Afrutado", "Mora");
+  await expect(guest.getByText("Guardado")).toBeVisible();
+  await toCierre(h, guest, { picks: { aroma: ["Dulce", "Miel"] } });
+  await expect(question(guest, "¿Cómo lo sientes?")).toBeVisible();
+  const key = `guates.cata.${code}`;
+  const { token } = await guest.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
+  await guest.context().close();
+
+  const second = await newPhone(browser);
+  await second.addInitScript(([k, t]) => {
+    if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify({ token: t, drafts: {} }));
+  }, [key, token]);
+  await second.goto(`/cata/${code}`);
+  await expect(question(second, "¿Cómo lo sientes?")).toBeVisible();
+  await expect(tab(second, 1).locator("path")).toHaveCount(2);
+  await expect(tab(second, 2).locator("path")).toHaveCount(0);
   await second.context().close();
 });
 

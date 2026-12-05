@@ -34,7 +34,8 @@ const pollCata = (id, v, opts) =>
 
 function finishQuestion(detail) {
   if (!byMoments(detail)) return FINISH;
-  const left = detail.coffees.filter((c) => c.state !== "revelado").length;
+  // A coffee in recuento is revealed by the finish and keeps its group result.
+  const left = detail.coffees.filter((c) => c.state !== "revelado" && c.state !== "recuento").length;
   if (left === 0) return "¿Terminar la cata?";
   return left === 1 ? "¿Terminar la cata? 1 café se queda sin resultado del grupo." : `¿Terminar la cata? ${left} cafés se quedan sin resultado del grupo.`;
 }

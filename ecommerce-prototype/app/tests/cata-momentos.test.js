@@ -7,8 +7,10 @@ import { STAGE_COPY, listoLabel } from "../src/cata/stages.js";
 import { knownGroup } from "../src/cata/wheel-logic.js";
 import { roomKeyOf, roomScreen } from "../src/cata/room-logic.js";
 import {
-  draftKey, listoKey, parseKey, stageOfKey, keyOpen, keyLocked, momentScreen, reconcileMoments, tabCups, stripSegments, momentOwn,
+  draftKey, listoKey, parseKey, stageOfKey, keyOpen, keyLocked, momentScreen, reconcileMoments, tabCups, stripSegments, momentOwn, listoWaitsFor,
 } from "../src/cata/moment-logic.js";
+import { createSaveQueue } from "../src/cata/save-queue.js";
+import { ApiError } from "../src/cata/api.js";
 
 const fakeStorage = () => {
   const map = new Map();
@@ -176,6 +178,143 @@ test("the tab cups show the moment's picks, and at the cierre everything picked"
   ]);
 });
 
+test("restored tab cups fall back to the server's moments, and an empty local draft still wins", () => {
+  const drafts = newDrafts();
+  const coffees = [
+    { position: 1, moments: { fragancia: [MORA], aroma: [MIEL] } },
+    { position: 2, moments: { aroma: [ROSA] } },
+  ];
+  // A second phone opened at the cierre: no drafts at all, only what the server holds.
+  assert.deepEqual(tabCups(coffees, drafts, null), [
+    { position: 1, picks: [MORA, MIEL] },
+    { position: 2, picks: [ROSA] },
+  ]);
+  assert.deepEqual(tabCups(coffees, drafts, "aroma"), [
+    { position: 1, picks: [MIEL] },
+    { position: 2, picks: [ROSA] },
+  ]);
+  // Restored during aroma, then on to the cierre: aroma is local, fragancia comes from the server.
+  drafts.adopt("1:aroma", { words: [MIEL, FRESA] });
+  drafts.set("2:aroma", { words: [] });
+  assert.deepEqual(tabCups(coffees, drafts, null), [
+    { position: 1, picks: [MORA, MIEL, FRESA] },
+    { position: 2, picks: [] },
+  ]);
+});
+
+// The guest's save path in Guest.jsx, with a fake server that records what the host could see after each request.
+function phoneAndServer({ fail = () => null } = {}) {
+  const pending = new Map();
+  let next = 1;
+  const timers = {
+    setTimer: (fn, ms) => (pending.set(next, { fn, ms }), next++),
+    clearTimer: (id) => pending.delete(id),
+    async fire() {
+      const [[id, t]] = [...pending];
+      pending.delete(id);
+      t.fn();
+      await flush();
+    },
+    count: () => pending.size,
+  };
+  const server = { moments: {}, done: [] };
+  const seen = [];
+  const drafts = newDrafts();
+  const save = async (key, answers) => {
+    await Promise.resolve();
+    const err = fail(key);
+    if (err) throw err;
+    const { listo, position, moment } = parseKey(key);
+    if (listo) {
+      server.done = answers.done ? [...new Set([...server.done, listo])] : server.done.filter((s) => s !== listo);
+      // What the host sees the moment this guest turns up as listo.
+      if (answers.done) seen.push(structuredClone(server.moments));
+    } else server.moments[`${position}:${moment ?? "cierre"}`] = moment ? answers.words : answers.liking;
+    return { savedAt: "x" };
+  };
+  const queue = createSaveQueue({
+    drafts,
+    save,
+    isOpen: () => true,
+    waitFor: (key) => listoWaitsFor(drafts, key),
+    onStatus() {},
+    onRemoved() {},
+    // As Guest.jsx does after each save: every open dirty draft is offered again.
+    onSettled: () => {
+      for (const key of drafts.dirty()) queue.send(key);
+    },
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+  });
+  const change = (key, patch) => {
+    drafts.set(key, patch);
+    queue.change(key);
+  };
+  return { drafts, queue, timers, server, seen, change };
+}
+const flush = async () => {
+  for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+};
+
+test("Listo waits for the stage's dirty picks: a quick last pick reaches the server first", async () => {
+  const p = phoneAndServer();
+  p.change("1:fragancia", { words: [MORA] });
+  p.change(listoKey("fragancia"), { done: true });
+  await p.timers.fire();
+  assert.deepEqual(p.seen, [{ "1:fragancia": [MORA] }]);
+  assert.deepEqual(p.server.done, ["fragancia"]);
+  assert.deepEqual(p.drafts.dirty(), []);
+});
+
+test("Listo waits for every coffee's picks, and for an edit made while a pick was saving", async () => {
+  const p = phoneAndServer();
+  p.change("1:fragancia", { words: [MORA] });
+  p.change("2:fragancia", { words: [ROSA] });
+  await p.timers.fire();
+  p.change("2:fragancia", { words: [ROSA, MIEL] });
+  p.change(listoKey("fragancia"), { done: true });
+  await p.timers.fire();
+  assert.deepEqual(p.seen, [{ "1:fragancia": [MORA], "2:fragancia": [ROSA, MIEL] }]);
+  assert.deepEqual(p.drafts.dirty(), []);
+});
+
+test("Listo waits through a pick's retry, and is never sent while that pick keeps failing", async () => {
+  let failures = 1;
+  const p = phoneAndServer({ fail: (key) => (key === "1:fragancia" && failures-- > 0 ? new ApiError(503, "server_error", "x") : null) });
+  p.change("1:fragancia", { words: [MORA] });
+  p.change(listoKey("fragancia"), { done: true });
+  await p.timers.fire();
+  assert.deepEqual(p.server.done, []);
+  assert.equal(p.timers.count(), 1);
+  await p.timers.fire();
+  assert.deepEqual(p.seen, [{ "1:fragancia": [MORA] }]);
+
+  const refused = phoneAndServer({ fail: (key) => (key === "1:fragancia" ? new ApiError(400, "invalid", "x") : null) });
+  refused.change("1:fragancia", { words: [MORA] });
+  refused.change(listoKey("fragancia"), { done: true });
+  await refused.timers.fire();
+  assert.deepEqual(refused.server.done, []);
+  assert.deepEqual(refused.drafts.dirty().sort(), ["1:fragancia", "listo:fragancia"]);
+});
+
+test("the cierre's Listo waits for its answer rows; taking Listo back and other stages wait for nothing", async () => {
+  const drafts = newDrafts();
+  drafts.set(1, { liking: 4 });
+  drafts.set("1:frio", { words: [MORA] });
+  drafts.set(listoKey("cierre"), { done: true });
+  assert.deepEqual(listoWaitsFor(drafts, listoKey("cierre")), [1]);
+  drafts.set(listoKey("cierre"), { done: false });
+  assert.deepEqual(listoWaitsFor(drafts, listoKey("cierre")), []);
+  assert.deepEqual(listoWaitsFor(drafts, 1), []);
+  assert.deepEqual(listoWaitsFor(drafts, "1:frio"), []);
+
+  const p = phoneAndServer();
+  p.change(1, { liking: 4 });
+  p.change(listoKey("cierre"), { done: true });
+  await p.timers.fire();
+  assert.deepEqual(p.seen, [{ "1:cierre": 4 }]);
+});
+
 test("a strip keeps four families, shares add to one, and a surprise is not its word", () => {
   const layer = {
     moment: "aroma",
@@ -301,4 +440,32 @@ test("own moments take each moment's picks as an array, with notes and shared ma
   assert.equal(html.match(/No alcanzó a entrar en el resultado del grupo\./g).length, 1);
   const bare = await render("/src/cata/RevealCard.jsx", "OwnMoments", { own: {} });
   assert.equal(bare.match(/aria-label="Tu taza, vacía"/g).length, 5);
+});
+
+test("the summary keeps five empty cups for a coffee skipped by moments, and the cafes summary is unchanged", async () => {
+  const drafts = newDrafts();
+  drafts.set("1:fragancia", { words: [MORA] });
+  const skipped = { position: 2, state: "pendiente", identity: { name: "Lote 2" }, group: null, answers: null, moments: {} };
+  const noted = { position: 1, state: "pendiente", identity: { name: "Lote 1" }, group: null, answers: null, moments: {} };
+  const html = await render("/src/cata/Summary.jsx", "Summary", {
+    name: "Cata que termina temprano",
+    vocabulary: "rueda",
+    coffees: [noted, skipped],
+    ownFor: (c) => momentOwn(c, drafts),
+    finale: null,
+  });
+  const cards = html.split("<article").slice(1);
+  assert.equal(cards.length, 2);
+  assert.equal(cards[1].match(/aria-label="Tu taza, vacía"/g)?.length, 5);
+  assert.doesNotMatch(cards[1], /No alcanzaste a probarlo/);
+  assert.match(cards[0], /aria-label="Tu taza: mora"/);
+
+  const cafes = await render("/src/cata/Summary.jsx", "Summary", {
+    name: "Cata de siempre",
+    vocabulary: "rueda",
+    coffees: [{ position: 1, state: "abierto", identity: { name: "Lote 1" }, group: null, answers: null }],
+    ownFor: () => ({ ...EMPTY }),
+    finale: null,
+  });
+  assert.doesNotMatch(cafes, /Lo que encontraste tú|No alcanzaste a probarlo|Tu taza/);
 });

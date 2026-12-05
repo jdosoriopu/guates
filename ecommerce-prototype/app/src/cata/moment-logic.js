@@ -67,11 +67,23 @@ export function reconcileMoments(drafts, state, busy = () => false) {
   return pending;
 }
 
+// A Listo said with done: true publishes readiness, so it goes after every unsaved answer of its stage.
+export function listoWaitsFor(drafts, key) {
+  const { listo } = parseKey(key);
+  if (!listo || !drafts.get(key).done) return [];
+  return drafts.dirty().filter((k) => k !== key && stageOfKey(k) === listo);
+}
+
+// A moment's picks from the phone's draft when it has one, even an empty one, else from the server.
 export function tabCups(coffees, drafts, moment) {
-  const picksOf = (position, m) => drafts.get(draftKey(position, m)).words;
-  return coffees.map(({ position }) => ({
-    position,
-    picks: moment ? picksOf(position, moment) : [...new Set(MOMENTS.flatMap((m) => picksOf(position, m)))],
+  const all = drafts.all();
+  const picksOf = ({ position, moments }, m) => {
+    const key = draftKey(position, m);
+    return all[key] ? drafts.get(key).words : (moments?.[m] ?? []);
+  };
+  return coffees.map((coffee) => ({
+    position: coffee.position,
+    picks: moment ? picksOf(coffee, moment) : [...new Set(MOMENTS.flatMap((m) => picksOf(coffee, m)))],
   }));
 }
 

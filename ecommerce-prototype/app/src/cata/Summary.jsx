@@ -33,7 +33,7 @@ export const Summary = forwardRef(function Summary({ name, vocabulary, coffees, 
             identity={c.identity}
             group={c.group}
             vocabulary={vocabulary}
-            own={revealed || (own && hasContent(own)) ? own : undefined}
+            own={revealed || (own && (own.moments || hasContent(own))) ? own : undefined}
           >
             {!revealed && <p className="cata-reveal-part">No alcanzó a revelarse.</p>}
           </RevealCard>

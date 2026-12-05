@@ -15,10 +15,12 @@ const transient = (err) => err?.status === 0 || err?.status === 429 || err?.stat
 
 // One save at a time; a send asked for during a save runs after it. The draft is never dropped here:
 // transient failures retry with backoff while the coffee is open, other refusals wait for a new edit.
-export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onSettled = () => {}, persistent = () => true, setTimer = setTimeout, clearTimer = clearTimeout }) {
+// `waitFor(key)` names the drafts that must be saved before `key` may be sent; until then `key` is held.
+export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onSettled = () => {}, waitFor = () => [], persistent = () => true, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let inFlight = null;
   let request = null;
   const queued = new Set();
+  const held = new Set();
   const refused = new Map();
   const locked = new Set();
   const timers = { debounce: null, retry: null };
@@ -29,8 +31,21 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
 
   const snapshot = (position) => JSON.stringify(drafts.get(position));
   const isRefused = (position) => refused.get(position)?.json === snapshot(position);
-  const sendable = (position) =>
-    !drafts.get(position).missed && !locked.has(position) && drafts.dirty().includes(position) && isOpen(position) && !isRefused(position);
+  const unsaved = (position) => !drafts.get(position).missed && !locked.has(position) && drafts.dirty().includes(position);
+  const ahead = (position) => waitFor(position).filter(unsaved);
+  const sendable = (position) => unsaved(position) && isOpen(position) && !isRefused(position) && ahead(position).length === 0;
+  // What to run on behalf of `position`: itself, or the first draft it waits for. A retry pending for that draft
+  // keeps its backoff, and a refused one keeps `position` held until a new edit.
+  function resolve(position) {
+    if (!unsaved(position)) {
+      held.delete(position);
+      return undefined;
+    }
+    const first = ahead(position);
+    if (first.length === 0) return sendable(position) ? position : undefined;
+    held.add(position);
+    return timers.retry === null ? first.find(sendable) : undefined;
+  }
   const cancel = (name) => {
     if (timers[name] !== null) clearTimer(timers[name]);
     timers[name] = null;
@@ -65,6 +80,7 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
 
   async function run(position) {
     cancel("retry");
+    held.delete(position);
     inFlight = position;
     const answers = drafts.get(position);
     const json = JSON.stringify(answers);
@@ -83,8 +99,9 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
 
     // After a transient failure the pending retry is this position's next attempt, not a send queued meanwhile.
     if (timers.retry !== null) queued.delete(position);
-    const next = [...queued].find(sendable);
+    const waiting = [...queued, ...held];
     queued.clear();
+    const next = waiting.map(resolve).find((k) => k !== undefined);
     if (next !== undefined) return run(next);
     publish(status());
     // A coffee revealed while this save was in flight is decided now, against the latest state.
@@ -121,7 +138,8 @@ export function createSaveQueue({ drafts, save, isOpen, onStatus, onRemoved, onS
       queued.add(position);
       return;
     }
-    if (sendable(position)) run(position);
+    const next = resolve(position);
+    if (next !== undefined) run(next);
     else settle();
   }
 
