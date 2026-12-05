@@ -446,3 +446,122 @@ test("the night's favourite comes from the cierre", async () => {
   const { finale } = (await n.state(token)).json();
   assert.equal(finale.favourite[0].position, 1);
 });
+
+const ROASTED = "tostado";
+const NUTTY = "nueces-y-cacao/cacao/chocolate";
+test("one host and three guests through a whole night by moments", async () => {
+  const { ENTRIES } = await import("../src/cata-wheel.js");
+  const quotedIds = [...ENTRIES.keys()].map((id) => `"${id}"`);
+  const n = await night();
+  const [a, b] = await guests(n, 2);
+  const tokens = [a, b];
+  const blind = async (when) => {
+    for (const token of tokens) {
+      for (const c of (await n.state(token)).json().coffees) {
+        assert.equal("group" in c, false, `${when}: group`);
+        assert.equal("identity" in c, false, `${when}: identity`);
+      }
+    }
+    const r = await room(n);
+    assert.equal(r.statusCode, 200, when);
+    assert.equal(r.json().count, null, when);
+    assert.equal(r.json().reveal, null, when);
+    for (const leak of [...quotedIds, ...NAMES]) assert.equal(r.body.includes(leak), false, `${when}: ${leak}`);
+  };
+
+  // Café 1 gathers mora from everyone, a family per moment, and one zorrillo from the guest who came late.
+  const plan = {
+    fragancia: { [a]: [[1, [MIEL]], [2, [NUTTY]]], [b]: [[1, [MIEL, MORA]]] },
+    aroma: { [a]: [[1, [FRESA]]], [b]: [[1, [MORA]], [2, [NUTTY]]] },
+    caliente: { [a]: [[1, [MORA]]], [b]: [[1, [MORA, ROASTED]]] },
+    tibio: { [a]: [[1, [MORA]]], [b]: [[1, [FRAMBUESA]]], late: [[1, [MORA]], [2, [ROASTED]]] },
+    frio: { [a]: [[1, [MORA]]], [b]: [[1, [MORA]]], late: [[1, [ZORRILLO, MORA]]] },
+  };
+  await blind("open, no stage");
+  for (const stage of STAGES) {
+    assert.equal((await n.stage(stage)).statusCode, 200, stage);
+    await blind(`${stage} entered`);
+    if (stage === "tibio") {
+      const late = (await n.join("Carla")).json().token;
+      tokens.push(late);
+      for (const key of ["tibio", "frio"]) {
+        plan[key][late] = plan[key].late;
+        delete plan[key].late;
+      }
+      await blind("late join");
+    }
+    if (plan[stage]) {
+      for (const [token, saves] of Object.entries(plan[stage])) {
+        for (const [position, words] of saves) assert.equal((await n.picks(token, stage, position, words)).statusCode, 200, `${stage} ${position}`);
+      }
+    }
+    if (stage === "cierre") {
+      const scores = [
+        [5, 2],
+        [4, 3],
+        [5, 1],
+      ];
+      for (const [i, token] of tokens.entries()) {
+        assert.equal((await n.answer(token, 1, { liking: scores[i][0], sweetness: 4 })).statusCode, 200);
+        assert.equal((await n.answer(token, 2, { liking: scores[i][1], acidity: 2 })).statusCode, 200);
+      }
+    }
+    if (stage !== "resultados") {
+      for (const token of tokens) assert.equal((await n.listo(token, stage)).statusCode, 200, `${stage} listo`);
+      assert.equal((await room(n)).json().stageDone, tokens.length, stage);
+    }
+    await blind(`${stage} noted`);
+  }
+
+  assert.equal((await recount(n, 1)).statusCode, 200);
+  const counted = (await n.state(a)).json().coffees;
+  assert.equal("identity" in counted[0], false);
+  assert.equal("group" in counted[1], false);
+  const group = counted[0].group;
+  assert.deepEqual(group.moments.map((l) => l.people), [2, 2, 2, 3, 3]);
+  assert.equal(group.people, 3);
+  assert.deepEqual(group.words.find((w) => w.word === MORA), { word: MORA, count: 3 });
+  assert.ok(group.surprises.includes(ZORRILLO));
+  assert.equal(group.surpriseMoments[ZORRILLO], "frio");
+  assert.equal((await room(n)).json().count.group.moments.length, 5);
+  assert.equal((await room(n)).body.includes(NAMES[0]), false);
+
+  assert.equal((await revealAt(n, 1)).statusCode, 200);
+  assert.equal((await n.state(b)).json().coffees[0].identity.name, NAMES[0]);
+  assert.equal("identity" in (await n.state(b)).json().coffees[1], false);
+  assert.equal((await recount(n, 2)).statusCode, 200);
+  assert.deepEqual((await detailOf(n)).coffees[1].group.moments.map((l) => l.people), [1, 1, 0, 1, 0]);
+  assert.equal((await revealAt(n, 2)).statusCode, 200);
+  assert.equal((await n.api("POST", `/catas/${n.id}/terminar`)).json().status, "terminada");
+
+  for (const body of [(await n.state(tokens[2])).json(), (await room(n)).json()]) {
+    const { finale } = body;
+    assert.deepEqual(
+      finale.favourite.map((f) => [f.position, f.identity.name]),
+      [[1, NAMES[0]]],
+    );
+    assert.equal(finale.family.id, "afrutado");
+    assert.equal(finale.family.word, MORA);
+    assert.ok(finale.surprises.includes(ZORRILLO));
+  }
+});
+
+test("an old-format evening still runs end to end", async () => {
+  const e = await opened();
+  const tokens = [(await e.join("Ana")).json().token, (await e.join("Beto")).json().token];
+  for (const position of [1, 2]) {
+    assert.equal((await e.api("POST", `/catas/${e.id}/cafes/${position}/abrir`)).statusCode, 200);
+    for (const [i, token] of tokens.entries()) {
+      const liking = position === 1 ? 5 - i : 2;
+      assert.equal((await e.answer(token, position, { words: ["chocolate"], liking, done: true })).statusCode, 200);
+    }
+    assert.equal((await recount(e, position)).statusCode, 200);
+    assert.equal((await e.state(tokens[0])).json().coffees[position - 1].group.people, 2);
+    assert.equal((await revealAt(e, position)).statusCode, 200);
+  }
+  assert.equal((await e.api("POST", `/catas/${e.id}/terminar`)).statusCode, 200);
+  const { finale, session } = (await e.state(tokens[1])).json();
+  assert.equal(session.format, "cafes");
+  assert.equal(finale.favourite[0].identity.name, NAMES[0]);
+  assert.deepEqual(finale.word, { word: "chocolate", count: 4 });
+});

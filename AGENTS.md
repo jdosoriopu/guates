@@ -46,4 +46,4 @@ This repo holds the Guates Coffee Roasters brand: its design system, the origina
 
 ## Other folders
 
-- `ecommerce-prototype/`: sources of the store prototype (canvas boards, 2D drawings, Astra's proposals) and the tasting companion for catas (guest page and room screen in `app/src/cata`, server in `server/src/cata*.js`, run from the dashboard). Live canvas: https://claude.ai/artifact/HXxbhpxKB82LXdanqG1gaw.
+- `ecommerce-prototype/`: sources of the store prototype (canvas boards, 2D drawings, Astra's proposals) and the tasting companion for catas (guest page and room screen in `app/src/cata`, server in `server/src/cata*.js`, run from the dashboard). The tasting companion runs by moments: the host moves the whole room through fragancia, aroma, caliente, tibio, frío and the cierre, and the results come at the end, coffee by coffee. Live canvas: https://claude.ai/artifact/HXxbhpxKB82LXdanqG1gaw.

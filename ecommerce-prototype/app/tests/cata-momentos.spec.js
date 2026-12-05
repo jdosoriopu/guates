@@ -529,13 +529,14 @@ test("the room's recount plays the five moments, then the surprise, then the fee
   await openScreen(room, cata);
   await expect(roomTitle(room)).toHaveText("Ya vienen los resultados");
 
-  // Every change of the rows' beats is written down, as a string of 1 (in) and 0 (waiting) per row.
+  // Every change of the beats is written down, as a string of 1 (in) and 0 (waiting): the five rows, the surprise, the feel.
   await room.evaluate(() => {
     const seen = (window.__rows = []);
     const read = () => {
       const rows = [...document.querySelectorAll(".cata-strip-row")];
       if (rows.length === 0) return;
-      const now = rows.map((r) => (r.classList.contains("is-in") ? "1" : "0")).join("");
+      const beats = [...rows, document.querySelector(".cata-room-surprise"), document.querySelector(".cata-room-feel")];
+      const now = beats.map((r) => (r?.classList.contains("is-in") ? "1" : "0")).join("");
       if (seen.at(-1) !== now) seen.push(now);
     };
     new MutationObserver(read).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
@@ -546,9 +547,12 @@ test("the room's recount plays the five moments, then the surprise, then the fee
   const feel = room.getByRole("term").filter({ hasText: "Gustó" });
   await expect.poll(() => settled(feel), { timeout: 15000 }).toBe(true);
   const rows = await room.evaluate(() => window.__rows);
-  expect(rows.at(-1)).toBe("11111");
+  expect(rows.at(-1)).toBe("1111111");
+  // In order: no beat is in while one before it waits, so the surprise and the feel come after all five rows.
   for (const frame of rows) expect(frame, rows.join(" → ")).toMatch(/^1*0*$/);
-  expect(rows.length, rows.join(" → ")).toBeGreaterThanOrEqual(4);
+  // Each of the seven beats arrives on its own frame.
+  const reached = new Set(rows.map((frame) => frame.indexOf("0") === -1 ? 7 : frame.indexOf("0")));
+  for (let n = 1; n <= 7; n++) expect(reached.has(n), `beat ${n}: ${rows.join(" → ")}`).toBe(true);
 
   await expect(strips(room)).toHaveCount(5);
   for (const [i, moment] of MOMENT_NAMES.entries()) await expect(strips(room).nth(i)).toHaveAttribute("aria-label", new RegExp(`^${moment}: `));
@@ -717,4 +721,166 @@ test("the host runs a whole night by moments from the dashboard", async ({ page,
   await page.getByRole("button", { name: "Sí, terminarla" }).click();
   await expect(page.getByText("Terminada", { exact: true })).toBeVisible();
   await ana.context().close();
+});
+
+const finishText = (page) => page.getByText(/^¿Terminar la cata\?/);
+
+test("the finish confirmation counts the coffees left, or none", async ({ page }) => {
+  await login(page);
+  const cata = await createCata(page, { name: "Cata que termina temprano", coffees: LOTES(2), vocabulary: "rueda", format: "momentos" });
+  const h = host(page, cata.id);
+  await h.abrir();
+  await h.etapa("fragancia");
+  await page.goto(`/equipo/catas/${cata.id}`);
+  await page.getByRole("button", { name: "Terminar la cata" }).click();
+  await expect(finishText(page)).toHaveText("¿Terminar la cata? 2 cafés se quedan sin resultado del grupo.");
+  await page.getByRole("button", { name: "Cancelar" }).click();
+
+  for (const stage of ["aroma", "caliente", "tibio", "frio", "cierre", "resultados"]) await h.etapa(stage);
+  for (const n of [1, 2]) {
+    await h.recuento(n);
+    await h.revelar(n);
+  }
+  await page.reload();
+  await page.getByRole("button", { name: "Terminar la cata" }).click();
+  await expect(finishText(page)).toHaveText("¿Terminar la cata?");
+  await page.getByRole("button", { name: "Sí, terminarla" }).click();
+  await expect(page.getByText("Terminada", { exact: true })).toBeVisible();
+});
+
+const saveErrors = /No pudimos guardar|Sin conexión/;
+const ownIn = (phone, n) => phone.getByRole("article", { name: `Café ${n} era…` }).getByRole("region", { name: "Lo que encontraste tú" });
+
+test("a phone that slept from fragancia to caliente wakes on caliente and keeps its notes", async ({ page, browser }) => {
+  const { code, h, guest } = await openMoment(page, browser, { name: "Cata con teléfono dormido" });
+  await guest.context().setOffline(true);
+  await pick(guest, "Afrutado", "Mora");
+  await h.etapa("aroma");
+  await h.etapa("caliente");
+  await guest.context().setOffline(false);
+
+  await expect(guest.getByRole("heading", { level: 1 })).toContainText("Caliente");
+  await expect(guest.getByRole("heading", { name: "¿A qué sabe el café 1?", exact: true })).toBeVisible();
+  await expect(guest.getByText(saveErrors)).toHaveCount(0);
+  expect((await guestState(guest, code)).coffees[0].moments).toEqual({});
+
+  await h.terminar();
+  const own = ownIn(guest, 1);
+  const fragancia = own.getByRole("listitem").filter({ hasText: /^Fragancia/ });
+  await expect(fragancia.getByRole("img", { name: "Tu taza: mora" })).toBeVisible();
+  await expect(fragancia).toContainText("No alcanzó a entrar en el resultado del grupo.");
+  await expect(own.getByText("No alcanzó a entrar en el resultado del grupo.")).toHaveCount(1);
+  await guest.context().close();
+});
+
+test("a pick saved as the host moves on is settled, not retried forever", async ({ page, browser }) => {
+  const { h, guest } = await openMoment(page, browser, { name: "Cata que cierra a tiempo" });
+  const puts = [];
+  guest.on("request", (req) => {
+    if (req.method() === "PUT" && req.url().includes("/momentos/fragancia/")) puts.push(Date.now());
+  });
+  let release;
+  const held = new Promise((r) => (release = r));
+  let arrived;
+  const reached = new Promise((r) => (arrived = r));
+  await guest.route("**/momentos/fragancia/1", async (route) => {
+    arrived();
+    await held;
+    await route.continue();
+  });
+
+  await pick(guest, "Afrutado", "Mora");
+  await reached;
+  await h.etapa("aroma");
+  await expect(guest.getByRole("heading", { level: 1 })).toContainText("Aroma");
+  const answered = guest.waitForResponse((res) => res.url().includes("/momentos/fragancia/1"));
+  release();
+  const res = await answered;
+  expect(res.status()).toBe(409);
+  expect((await res.json()).code).toBe("locked");
+
+  const before = puts.length;
+  await guest.waitForTimeout(5000);
+  expect(puts.length).toBe(before);
+  await expect(guest.getByText(saveErrors)).toHaveCount(0);
+  await expect(guest.getByRole("heading", { level: 1 })).toContainText("Aroma");
+  await guest.context().close();
+});
+
+test("the same guest on a second phone picks up the current moment", async ({ page, browser }) => {
+  const { code, h, guest } = await openMoment(page, browser, { name: "Cata en dos teléfonos" });
+  await pick(guest, "Dulce", "Miel");
+  await expect(guest.getByText("Guardado")).toBeVisible();
+  await h.etapa("aroma");
+  await expect(guest.getByRole("heading", { level: 1 })).toContainText("Aroma");
+  await pick(guest, "Afrutado", "Mora");
+  await expect(guest.getByText("Guardado")).toBeVisible();
+  const key = `guates.cata.${code}`;
+  const { token } = await guest.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
+  await guest.context().close();
+
+  // Same guest, no local draft: only the server knows the picks.
+  const second = await newPhone(browser);
+  await second.addInitScript(([k, t]) => {
+    if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify({ token: t, drafts: {} }));
+  }, [key, token]);
+  await second.goto(`/cata/${code}`);
+  await expect(second.getByRole("heading", { level: 1 })).toContainText("Aroma");
+  await expect(tab(second, 1)).toHaveAttribute("aria-selected", "true");
+  await expect(tray(second, "Tu taza: mora")).toBeAttached();
+  await expect(tile(second, "Afrutado")).toHaveAccessibleName("Afrutado, 1 elegida");
+
+  // Adding to what it picked up keeps the first phone's pick.
+  await pick(second, "Floral", "Jazmín");
+  await expect(second.getByText("Guardado")).toBeVisible();
+  const moments = (await guestState(second, code)).coffees[0].moments;
+  expect(moments.fragancia).toEqual(["dulce/azucar-morena/miel"]);
+  expect([...moments.aroma].sort()).toEqual(["afrutado/bayas/mora", "floral/flores/jazmin"].sort());
+  await second.context().close();
+});
+
+// Every element on the page that is drawn but fully transparent, or still clipped, right now.
+const hiddenNow = (p) =>
+  p.evaluate(() =>
+    [...document.body.querySelectorAll("*")]
+      .filter((el) => {
+        const s = getComputedStyle(el);
+        if (s.display === "none" || s.visibility === "hidden") return false;
+        return s.opacity === "0" || (s.clipPath !== "none" && s.clipPath !== "");
+      })
+      .map((el) => `${el.tagName.toLowerCase()}.${el.className}`),
+  );
+
+test("with reduced motion every new screen is complete at once", async ({ page, browser }) => {
+  const cata = await throughTheNight(page, browser, "Cata sin movimiento", {
+    atCierre: async (phones) => {
+      await expect(question(phones.Ana, "¿Cómo lo sientes?")).toBeVisible();
+      expect(await hiddenNow(phones.Ana), "cierre").toEqual([]);
+      await anaRatesCafe1(phones);
+    },
+  });
+  const { Ana } = cata.phones;
+  const room = await newScreen(browser);
+  await openScreen(room, cata);
+  await expect(roomTitle(room)).toHaveText("Ya vienen los resultados");
+
+  await cata.h.recuento(1);
+  await expect(Ana.getByRole("heading", { name: "Esto encontró la sala", level: 1 })).toBeVisible();
+  expect(await hiddenNow(Ana), "recount on the phone").toEqual([]);
+  await expect(roomTitle(room)).toHaveText("Lo que encontró la sala");
+  expect(await hiddenNow(room), "recount on the room").toEqual([]);
+  expect(await longAnimations(room)).toBe(0);
+  for (const p of [...Object.values(cata.phones), room]) await p.context().close();
+});
+
+test("with reduced motion the moment sheet is complete at once", async ({ page, browser }) => {
+  const { h, guest } = await openMoment(page, browser, { name: "Cata quieta" });
+  expect(await hiddenNow(guest), "fragancia").toEqual([]);
+  await h.etapa("aroma");
+  await expect(guest.getByRole("heading", { name: "¿A qué huele ahora el café 1?", exact: true })).toBeVisible();
+  expect(await hiddenNow(guest), "aroma").toEqual([]);
+  await tile(guest, "Afrutado").click();
+  await expect(guest.getByRole("dialog", { name: "Afrutado" })).toBeVisible();
+  expect(await hiddenNow(guest), "family sheet").toEqual([]);
+  await guest.context().close();
 });
