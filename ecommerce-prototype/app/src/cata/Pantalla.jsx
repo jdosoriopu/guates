@@ -7,7 +7,8 @@ import { Qr, guestUrl } from "./Qr.jsx";
 import { RoomCount } from "./RoomCount.jsx";
 import { RoomFinale } from "./RoomFinale.jsx";
 import { RoomReveal } from "./RoomReveal.jsx";
-import { peopleInside, readyCount, roomKey, roomKeyOf, roomScreen, sawTheChange } from "./room-logic.js";
+import { coffeeRange, peopleInside, readyCount, roomKey, roomKeyOf, roomScreen, sawTheChange } from "./room-logic.js";
+import { STAGE_COPY } from "./stages.js";
 import { safeStorage } from "./storage.js";
 
 const QR_LABEL = "Código QR para entrar a la cata";
@@ -22,6 +23,15 @@ function Address({ code }) {
         Código <span className="cata-room-code">{code}</span>
       </p>
     </>
+  );
+}
+
+function Corner({ code }) {
+  return (
+    <div className="cata-room-corner">
+      <Qr value={guestUrl(code)} size="min(22vh, 14vw)" label={QR_LABEL} />
+      <Address code={code} />
+    </div>
   );
 }
 
@@ -102,10 +112,30 @@ export function Pantalla({ code, urlKey }) {
             <p className="cata-room-lead">Probando…</p>
             <p className="cata-room-count">{readyCount(current.done, guests)}</p>
             <Beans total={guests} filled={current.done} />
-            <div className="cata-room-corner">
-              <Qr value={guestUrl(session.code)} size="min(22vh, 14vw)" label={QR_LABEL} />
-              <Address code={session.code} />
-            </div>
+            <Corner code={session.code} />
+          </div>
+        );
+      case "stage": {
+        const { name, gloss } = STAGE_COPY[session.stage];
+        return (
+          <div className="cata-room cata-room--tasting">
+            <p className="cata-room-session">{session.name}</p>
+            <h1 className="cata-room-title">
+              {name}
+              {gloss && <span className="cata-room-gloss">{gloss}</span>}
+            </h1>
+            <p className="cata-room-lead">{coffeeRange(session.total)}</p>
+            <p className="cata-room-count">{readyCount(data.stageDone, guests)}</p>
+            <Beans total={guests} filled={data.stageDone} />
+            <Corner code={session.code} />
+          </div>
+        );
+      }
+      case "results":
+        return (
+          <div className="cata-room cata-room--tasting">
+            <p className="cata-room-session">{session.name}</p>
+            <h1 className="cata-room-title">Ya vienen los resultados</h1>
           </div>
         );
       case "count":

@@ -63,7 +63,7 @@ function FamilyBars({ group }) {
   );
 }
 
-const surpriseText = (id, moment) => (moment ? `${labelOf(id)}, en ${STAGE_COPY[moment].name.toLowerCase()}` : labelOf(id));
+export const surpriseText = (id, moment) => (moment ? `${labelOf(id)}, en ${STAGE_COPY[moment].name.toLowerCase()}` : labelOf(id));
 
 export function GroupPicture({ group: raw, level }) {
   const group = knownGroup(raw);

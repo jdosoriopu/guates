@@ -251,3 +251,74 @@
   font-size: 12px;
   line-height: 16px;
 }
+
+/* The room screen during a moment: the stage's gloss sits under its name. */
+.cata-room-gloss {
+  display: block;
+  margin-top: var(--space-2);
+  font: 400 clamp(28px, 3.2vw, 60px) / 1.2 var(--font-sans);
+}
+
+/* The room's recount by moments: header, five strips, then the surprise and the feel side by side. Strips and their
+   text grow with the screen; at 1280 × 720 they keep the room size above, so the whole frame fits without scrolling. */
+/* Doubled class: experience.css may load after this file, and its .cata-room--count grid must not win. */
+.cata-room.cata-room--moments {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: clamp(12px, 2.4vh, 32px);
+}
+.cata-room-moments-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.cata-room--moments .cata-room-session {
+  margin: 0;
+}
+.cata-room--moments .cata-room-title {
+  margin: 0;
+  font-size: clamp(32px, 3.4vw, 64px);
+}
+.cata-room--moments .cata-room-people {
+  margin: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.cata-room--moments .cata-strips {
+  gap: clamp(10px, 1.8vh, 24px);
+  margin: 0;
+}
+.cata-room--moments .cata-strip-name {
+  font-size: clamp(22px, 1.72vw, 34px);
+  line-height: 1.2;
+}
+.cata-room--moments .cata-strip-name small {
+  font-size: max(14px, 0.62em);
+}
+.cata-room--moments .cata-strip {
+  height: clamp(56px, 7.8vh, 84px);
+}
+.cata-room--moments .cata-strip-seg,
+.cata-room--moments .cata-strip-empty {
+  font-size: clamp(18px, 1.4vw, 28px);
+  line-height: 1.2;
+}
+.cata-room-moments-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(24px, 4vw, 96px);
+}
+.cata-room-moments-foot .cata-room-surprise {
+  justify-self: start;
+  margin: 0;
+  transform: rotate(-2deg);
+}
+.cata-room-moments-foot .cata-room-feel {
+  grid-column: 2;
+  grid-template-columns: repeat(2, auto);
+  column-gap: clamp(24px, 3vw, 64px);
+}

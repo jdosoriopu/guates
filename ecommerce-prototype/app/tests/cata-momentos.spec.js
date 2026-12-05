@@ -338,7 +338,7 @@ const NIGHT = {
   Caro: { aroma: ["Afrutado", "Mora"] },
 };
 
-async function throughTheNight(page, browser, name) {
+async function throughTheNight(page, browser, name, { atCierre } = {}) {
   await login(page);
   const cata = await createCata(page, { name, coffees: LOTES(2), vocabulary: "rueda", format: "momentos" });
   const h = host(page, cata.id);
@@ -357,6 +357,7 @@ async function throughTheNight(page, browser, name) {
     }
   }
   await h.etapa("cierre");
+  if (atCierre) await atCierre(phones);
   await h.etapa("resultados");
   for (const phone of Object.values(phones)) await expect(phone.getByRole("heading", { name: "Ya vienen los resultados" })).toBeVisible();
   return { ...cata, h, phones };
@@ -441,6 +442,168 @@ test("a guest who arrived for the results sees them with empty cups", async ({ p
   for (let i = 0; i < 5; i++) await expect(ownCups(dora).nth(i)).toHaveAttribute("aria-label", "Tu taza, vacía");
   await expect(dora.getByText("No encontramos esta cata.")).toHaveCount(0);
   for (const phone of [...Object.values(phones), dora]) await phone.context().close();
+});
+
+async function newScreen(browser) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL: test.info().project.use.baseURL, reducedMotion: "reduce" });
+  return context.newPage();
+}
+const openScreen = async (room, { code, roomKey }) => room.goto(`/cata/${code}/pantalla#k=${encodeURIComponent(roomKey)}`);
+const roomTitle = (room) => room.getByRole("heading", { level: 1 });
+const SETTLED = (el) => {
+  for (let n = el; n; n = n.parentElement) {
+    const s = getComputedStyle(n);
+    if (s.opacity !== "1" || s.clipPath !== "none") return false;
+  }
+  return true;
+};
+const settled = (locator) => locator.evaluate(SETTLED);
+const longAnimations = (page) =>
+  page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && a.effect.getComputedTiming().endTime > 1).length);
+
+// Ana rates café 1 at the cierre, so its recount has a feel block.
+async function anaRatesCafe1({ Ana }) {
+  await expect(question(Ana, "¿Cómo lo sientes?")).toBeVisible();
+  await bean(Ana, "Dulzor", "4").click();
+  await Ana.getByRole("button", { name: "Seguir", exact: true }).click();
+  await bean(Ana, "¿Qué tanto te gustó?", "5, mucho").click();
+  await expect(Ana.getByText("Guardado")).toBeVisible();
+}
+
+test("the room screen follows the stages and never shows what anyone found", async ({ page, browser }) => {
+  await login(page);
+  const cata = await createCata(page, { name: "Cata en pantalla", coffees: LOTES(2), vocabulary: "rueda", format: "momentos" });
+  const h = host(page, cata.id);
+  await h.abrir();
+  const room = await newScreen(browser);
+  await openScreen(room, cata);
+  await expect(roomTitle(room)).toHaveText("Cata en pantalla");
+  const ana = await joinAs(browser, cata.code, "Ana");
+  const beto = await joinAs(browser, cata.code, "Beto");
+  await expect(room.getByText("2 personas dentro")).toBeVisible();
+
+  await h.etapa("fragancia");
+  await expect(roomTitle(room)).toContainText("Fragancia");
+  await expect(roomTitle(room)).toHaveCSS("font-family", /Roboto Slab/);
+  await expect(room.getByText("en seco", { exact: true })).toBeVisible();
+  await expect(room.getByText("Café 1 a 2", { exact: true })).toBeVisible();
+  await expect(room.getByText("Cata en pantalla", { exact: true })).toBeVisible();
+  await expect(room.getByText("0 de 2 listos")).toBeVisible();
+  await expect(room.getByRole("img", { name: "Código QR para entrar a la cata" })).toBeVisible();
+  await pick(ana, "Afrutado", "Mora");
+  await pick(beto, "Dulce", "Miel");
+  await tab(ana, 2).click();
+  await ana.getByRole("button", { name: "Listo con la fragancia", exact: true }).click();
+  await expect(room.getByText("1 de 2 listos")).toBeVisible();
+  for (const word of ["Afrutado", "Mora", "Dulce", "Miel", "Lote"]) await expect(room.locator("body")).not.toContainText(word, { ignoreCase: true });
+
+  await h.etapa("aroma");
+  await expect(roomTitle(room)).toContainText("Aroma");
+  await expect(room.getByText("con el agua", { exact: true })).toBeVisible();
+  await expect(room.getByText("0 de 2 listos")).toBeVisible();
+  for (const stage of ["caliente", "tibio", "frio", "cierre"]) await h.etapa(stage);
+  await expect(roomTitle(room)).toContainText("Cierre");
+  await h.etapa("resultados");
+  await expect(roomTitle(room)).toHaveText("Ya vienen los resultados");
+  for (const word of ["Mora", "Miel", "Lote"]) await expect(room.locator("body")).not.toContainText(word, { ignoreCase: true });
+  for (const p of [ana, beto, room]) await p.context().close();
+});
+
+test("one coffee on the room screen says Café 1, not a range", async ({ page, browser }) => {
+  await login(page);
+  const cata = await createCata(page, { name: "Cata de uno", coffees: LOTES(1), vocabulary: "rueda", format: "momentos" });
+  const h = host(page, cata.id);
+  await h.abrir();
+  const room = await newScreen(browser);
+  await openScreen(room, cata);
+  await h.etapa("fragancia");
+  await expect(room.getByText("Café 1", { exact: true })).toBeVisible();
+  await expect(room.getByText(/Café 1 a/)).toHaveCount(0);
+  await room.context().close();
+});
+
+test("the room's recount plays the five moments, then the surprise, then the feel", async ({ page, browser }) => {
+  const cata = await throughTheNight(page, browser, "Cata en la sala", { atCierre: anaRatesCafe1 });
+  const room = await newScreen(browser);
+  await room.emulateMedia({ reducedMotion: "no-preference" });
+  await openScreen(room, cata);
+  await expect(roomTitle(room)).toHaveText("Ya vienen los resultados");
+
+  // Every change of the rows' beats is written down, as a string of 1 (in) and 0 (waiting) per row.
+  await room.evaluate(() => {
+    const seen = (window.__rows = []);
+    const read = () => {
+      const rows = [...document.querySelectorAll(".cata-strip-row")];
+      if (rows.length === 0) return;
+      const now = rows.map((r) => (r.classList.contains("is-in") ? "1" : "0")).join("");
+      if (seen.at(-1) !== now) seen.push(now);
+    };
+    new MutationObserver(read).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+  });
+  await cata.h.recuento(1);
+  await expect(roomTitle(room)).toHaveText("Lo que encontró la sala");
+  expect(await settled(room.getByRole("term").filter({ hasText: "Gustó" })), "seen live, the feel is still to come").toBe(false);
+  const feel = room.getByRole("term").filter({ hasText: "Gustó" });
+  await expect.poll(() => settled(feel), { timeout: 15000 }).toBe(true);
+  const rows = await room.evaluate(() => window.__rows);
+  expect(rows.at(-1)).toBe("11111");
+  for (const frame of rows) expect(frame, rows.join(" → ")).toMatch(/^1*0*$/);
+  expect(rows.length, rows.join(" → ")).toBeGreaterThanOrEqual(4);
+
+  await expect(strips(room)).toHaveCount(5);
+  for (const [i, moment] of MOMENT_NAMES.entries()) await expect(strips(room).nth(i)).toHaveAttribute("aria-label", new RegExp(`^${moment}: `));
+  await expect(strips(room).nth(2)).toHaveAttribute("aria-label", "Caliente: afrutado 2, mora");
+  await expect(strips(room).nth(4)).toHaveAttribute("aria-label", "Frío: otros 1");
+  await expect(room.locator(".cata-strip-word")).not.toContainText(["zorrillo"]);
+  const surprise = room.locator(".cata-room-surprise");
+  await expect(surprise.getByText("Solo una persona encontró…")).toBeVisible();
+  await expect(surprise).toContainText("zorrillo");
+  await expect(surprise).toContainText("en frío");
+  await expect(room.getByRole("term").filter({ hasText: "Dulzor" })).toBeVisible();
+  await expect(room.getByText("3 personas", { exact: true })).toBeVisible();
+  await expect(room.locator("body")).not.toContainText("Lote 1");
+  const fit = await room.evaluate(() => ({
+    height: document.documentElement.scrollHeight,
+    width: document.documentElement.scrollWidth,
+    viewport: [window.innerWidth, window.innerHeight],
+  }));
+  expect(fit.height).toBeLessThanOrEqual(fit.viewport[1]);
+  expect(fit.width).toBeLessThanOrEqual(fit.viewport[0]);
+  for (const p of [...Object.values(cata.phones), room]) await p.context().close();
+});
+
+test("a coffee nobody noted says so on the room screen", async ({ page, browser }) => {
+  const cata = await throughTheNight(page, browser, "Cata con un café sin notas");
+  const room = await newScreen(browser);
+  await openScreen(room, cata);
+  await cata.h.recuento(1);
+  await cata.h.revelar(1);
+  await cata.h.recuento(2);
+  await expect(room.getByText("Café 2", { exact: true })).toBeVisible();
+  await expect(room.getByText("Nadie alcanzó a anotar este café.", { exact: true })).toBeVisible();
+  await expect(room.getByRole("list", { name: "Momentos" })).toHaveCount(0);
+  await expect(room.getByText("Solo una persona encontró…")).toHaveCount(0);
+  for (const p of [...Object.values(cata.phones), room]) await p.context().close();
+});
+
+test("a reloaded room screen shows the finished recount at once", async ({ page, browser }) => {
+  const cata = await throughTheNight(page, browser, "Cata que recarga", { atCierre: anaRatesCafe1 });
+  const room = await newScreen(browser);
+  await room.emulateMedia({ reducedMotion: "no-preference" });
+  await openScreen(room, cata);
+  await expect(roomTitle(room)).toHaveText("Ya vienen los resultados");
+  await cata.h.recuento(1);
+  await expect(roomTitle(room)).toHaveText("Lo que encontró la sala");
+  const feel = room.getByRole("term").filter({ hasText: "Gustó" });
+  expect(await settled(feel), "seen live, the recount plays").toBe(false);
+
+  await room.reload();
+  await expect(roomTitle(room)).toHaveText("Lo que encontró la sala");
+  await room.waitForTimeout(500);
+  const parts = [...MOMENT_NAMES.map((_, i) => strips(room).nth(i)), room.getByText("Solo una persona encontró…"), feel];
+  for (const part of parts) expect(await settled(part)).toBe(true);
+  expect(await longAnimations(room)).toBe(0);
+  for (const p of [...Object.values(cata.phones), room]) await p.context().close();
 });
 
 // Four families with long names and words, drawn in strips of growing width at both sizes.

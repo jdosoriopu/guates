@@ -5,6 +5,7 @@ import { createDrafts, EMPTY } from "../src/cata/drafts.js";
 import { guestScreen, onlyYours } from "../src/cata/guest-logic.js";
 import { STAGE_COPY, listoLabel } from "../src/cata/stages.js";
 import { knownGroup } from "../src/cata/wheel-logic.js";
+import { roomKeyOf, roomScreen } from "../src/cata/room-logic.js";
 import {
   draftKey, listoKey, parseKey, stageOfKey, keyOpen, keyLocked, momentScreen, reconcileMoments, tabCups, stripSegments, momentOwn,
 } from "../src/cata/moment-logic.js";
@@ -251,6 +252,28 @@ test("the guest's own moments come from the drafts, else from the server, and on
   const late = momentOwn({ position: 2, answers: null, moments: {} }, drafts);
   assert.deepEqual(Object.keys(late.moments), ["fragancia", "aroma", "caliente", "tibio", "frio"]);
   assert.deepEqual(late.words, []);
+});
+
+test("the room follows the stage and then the coffee being shown", () => {
+  const room = (stage, extra = {}) => ({ session: { status: "abierta", format: "momentos", stage }, current: null, count: null, reveal: null, ...extra });
+  assert.equal(roomScreen(room(null)), "waiting");
+  assert.equal(roomScreen(room("fragancia")), "stage");
+  assert.equal(roomScreen(room("tibio")), "stage");
+  assert.equal(roomKeyOf(room("tibio")), "stage:tibio");
+  assert.equal(roomKeyOf(room("aroma")), "stage:aroma");
+  assert.equal(roomScreen(room("cierre")), "stage");
+  assert.equal(roomScreen(room("resultados")), "results");
+  const counted = room("resultados", { current: { position: 1, state: "recuento" }, count: { position: 1, group: {} } });
+  assert.equal(roomScreen(counted), "count");
+  assert.equal(roomKeyOf(counted), "count:1");
+  const revealed = room("resultados", { current: { position: 1, state: "revelado" }, reveal: { position: 1, identity: {}, group: {} } });
+  assert.equal(roomScreen(revealed), "reveal");
+  assert.equal(roomScreen({ ...room("frio"), session: { status: "terminada", format: "momentos", stage: "frio" } }), "over");
+
+  const cafes = { session: { status: "abierta", format: "cafes", stage: null }, current: { position: 2, state: "abierto" }, count: null, reveal: null };
+  assert.equal(roomScreen(cafes), "tasting");
+  assert.equal(roomKeyOf(cafes), "tasting:2");
+  assert.equal(roomScreen({ ...cafes, current: null }), "waiting");
 });
 
 let vite;

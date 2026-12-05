@@ -1,5 +1,11 @@
 export function roomScreen(state) {
   if (state.session.status === "terminada") return "over";
+  if (state.session.format === "momentos") {
+    if (state.count) return "count";
+    if (state.current?.state === "revelado" && state.reveal) return "reveal";
+    if (state.session.stage === "resultados") return "results";
+    return state.session.stage ? "stage" : "waiting";
+  }
   if (!state.current) return "waiting";
   if (state.count) return "count";
   return state.current.state === "revelado" && state.reveal ? "reveal" : "tasting";
@@ -13,7 +19,11 @@ export function barsFor(group, limit = 6) {
 }
 
 // What the screen is showing, and of which coffee: a change of key is something the room saw happen.
-export const roomKeyOf = (state) => `${roomScreen(state)}:${state.count?.position ?? state.reveal?.position ?? state.current?.position ?? ""}`;
+export function roomKeyOf(state) {
+  const screen = roomScreen(state);
+  if (screen === "stage") return `stage:${state.session.stage}`;
+  return `${screen}:${state.count?.position ?? state.reveal?.position ?? state.current?.position ?? ""}`;
+}
 
 // The first state a screen loads has no previous key: a reload shows the final frame instead of replaying.
 export const sawTheChange = (previousKey, key) => previousKey != null && previousKey !== key;
@@ -28,6 +38,8 @@ export function echoedInNotes(word, notes) {
 }
 
 export const peopleInside = (n) => `${n} ${n === 1 ? "persona" : "personas"} dentro`;
+
+export const coffeeRange = (total) => (total > 1 ? `Café 1 a ${total}` : "Café 1");
 
 export const readyCount = (done, of) => `${done} de ${of} listos`;
 
