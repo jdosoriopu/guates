@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import { Link } from "./App.jsx";
-import { confirmStillValid, nextAction, people } from "./cata-logic.js";
+import { byMoments, confirmStillValid, nextAction, people } from "./cata-logic.js";
 import { CataChip, Confirm } from "./cata-ui.jsx";
 import { ApiError as CataApiError } from "../cata/api.js";
 import { coffeeLook } from "../cata/coffees.js";
@@ -9,6 +9,7 @@ import { Qr, guestUrl } from "../cata/Qr.jsx";
 import { RevealCard } from "../cata/RevealCard.jsx";
 import { readyCount } from "../cata/room-logic.js";
 import { roomLink } from "../cata/routes.js";
+import { STAGE_COPY } from "../cata/stages.js";
 import { usePolling } from "../cata/usePolling.js";
 
 export { nextAction };
@@ -17,6 +18,7 @@ const QR_LABEL = "Código QR para entrar a la cata";
 const QR_DONE_LABEL = "Código QR para volver a ver la cata";
 const NOBODY = "Nadie ha marcado listo todavía. ¿Mostrar el resultado de todos modos?";
 const NOT_REVEALED = "No alcanzó a revelarse, así que no tiene resultado del grupo.";
+const NOBODY_STAGE = "Nadie ha marcado listo todavía. ¿Seguir de todos modos?";
 const FINISH = "¿Terminar la cata? Los cafés sin revelar se mostrarán sin resultado del grupo.";
 const GUARDED = "Espera un momento: la sala está viendo el resultado.";
 // The reveal takes the first tap's place, so the actions wait this long before a tap can reach them.
@@ -30,11 +32,28 @@ const pollCata = (id, v, opts) =>
     throw new CataApiError(err.status, "host", err.message);
   });
 
+function finishQuestion(detail) {
+  if (!byMoments(detail)) return FINISH;
+  const left = detail.coffees.filter((c) => c.state !== "revelado").length;
+  if (left === 0) return "¿Terminar la cata?";
+  return left === 1 ? "¿Terminar la cata? 1 café se queda sin resultado del grupo." : `¿Terminar la cata? ${left} cafés se quedan sin resultado del grupo.`;
+}
+
+// A cata by moments is in a stage until the results; only then does it speak of coffees.
+const inStage = (detail) => byMoments(detail) && detail.status === "abierta" && detail.stage !== "resultados";
+
+function stageLine(stage) {
+  if (stage === null) return "Todavía no empieza la fragancia.";
+  const { name, gloss } = STAGE_COPY[stage];
+  return gloss ? `${name} · ${gloss}` : name;
+}
+
 function currentLine(detail) {
   const total = detail.coffees.length;
   if (detail.status === "terminada") return "La cata terminó.";
+  if (inStage(detail)) return stageLine(detail.stage);
   const c = detail.coffees.find((x) => x.position === detail.current);
-  if (!c) return "Todavía no abres ningún café.";
+  if (!c) return byMoments(detail) ? "Listos para mostrar los resultados." : "Todavía no abres ningún café.";
   if (c.state === "recuento") return `Café ${c.position}: la sala está viendo el resultado`;
   return `Café ${c.position} de ${total} · ${[coffeeLook(c.contentKey).name, c.name].filter(Boolean).join(", ")}`;
 }
@@ -132,18 +151,24 @@ export function CataLive({ initial }) {
   };
 
   const current = detail.coffees.find((c) => c.position === detail.current);
+  const moments = byMoments(detail);
   const primary = () => {
+    if (action.kind === "etapa") {
+      if (detail.stage === null || detail.stageDone > 0) return run(() => api.enterStage(id, action.stage));
+      return setAsking({ kind: "etapa", stage: action.stage });
+    }
     if (action.kind === "abrir-cafe") return run(() => api.openCoffee(id, action.position));
     if (action.kind === "revelar") return run(() => api.revealCoffee(id, action.position));
-    if (action.kind === "recuento" && current?.done > 0) return run(() => api.countCoffee(id, action.position));
+    if (action.kind === "recuento" && (moments || current?.done > 0)) return run(() => api.countCoffee(id, action.position));
     setAsking(action.kind === "recuento" ? { kind: "recuento", position: action.position } : { kind: "terminar" });
   };
   // An ended cata reveals nothing more: every coffee is listed, and only the revealed ones have a group picture.
   // A coffee in the pause is listed too, with the picture the room is seeing.
   const over = detail.status === "terminada";
+  const staged = inStage(detail) && detail.stage !== null;
   const tasting = !over && current?.state === "abierto";
   const listed = over ? detail.coffees : detail.coffees.filter((c) => c.state === "revelado" || c.state === "recuento");
-  const blocking = pending?.kind === "recuento" || pending?.kind === "terminar";
+  const blocking = pending?.kind === "recuento" || pending?.kind === "terminar" || pending?.kind === "etapa";
 
   return (
     <>
@@ -158,6 +183,7 @@ export function CataLive({ initial }) {
           Ahora
         </h2>
         <p className="slab-label">{currentLine(detail)}</p>
+        {staged && <p className="data">{readyCount(detail.stageDone, detail.guests.length)}</p>}
         {tasting && <p className="data">{readyCount(current.done, detail.guests.length)}</p>}
         {error && (
           <p role="alert" className="eq-error">
@@ -167,8 +193,11 @@ export function CataLive({ initial }) {
         {pending?.kind === "recuento" && (
           <Confirm message={NOBODY} confirmLabel="Sí, mostrarlo" busy={busy} onConfirm={() => run(() => api.countCoffee(id, pending.position))} onCancel={() => setAsking(null)} />
         )}
+        {pending?.kind === "etapa" && (
+          <Confirm message={NOBODY_STAGE} confirmLabel="Sí, seguir" busy={busy} onConfirm={() => run(() => api.enterStage(id, pending.stage))} onCancel={() => setAsking(null)} />
+        )}
         {pending?.kind === "terminar" && (
-          <Confirm message={FINISH} confirmLabel="Sí, terminarla" busy={busy} onConfirm={() => run(() => api.finishCata(id))} onCancel={() => setAsking(null)} />
+          <Confirm message={finishQuestion(detail)} confirmLabel="Sí, terminarla" busy={busy} onConfirm={() => run(() => api.finishCata(id))} onCancel={() => setAsking(null)} />
         )}
         {action && !blocking && (
           <div className="eq-actions">
@@ -206,7 +235,7 @@ export function CataLive({ initial }) {
             <li key={g.id}>
               <span>
                 {g.name}
-                {tasting && g.done && <span className="eq-guest-done"> · listo</span>}
+                {(tasting || staged) && g.done && <span className="eq-guest-done"> · listo</span>}
               </span>
               {detail.status === "abierta" && pending?.guestId !== g.id && (
                 <button

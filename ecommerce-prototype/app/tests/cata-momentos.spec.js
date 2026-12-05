@@ -650,3 +650,71 @@ test("a narrow segment drops its word, then its family, and never its count", as
     expect(fonts.word.fontSize, size).toBeLessThan(fonts.family.fontSize);
   }
 });
+
+test("the host runs a whole night by moments from the dashboard", async ({ page, browser }) => {
+  await login(page);
+  const { id, code } = await createCata(page, { name: "Cata del anfitrión", coffees: LOTES(2), vocabulary: "rueda", format: "momentos" });
+  await page.goto(`/equipo/catas/${id}`);
+  await page.getByRole("button", { name: "Abrir la cata" }).click();
+  await page.getByRole("button", { name: "Sí, abrirla" }).click();
+  await expect(page.getByText("Abierta", { exact: true })).toBeVisible();
+  const ana = await joinAs(browser, code, "Ana");
+  const guests = page.getByRole("list", { name: "Invitados" });
+  await expect(guests).toContainText("Ana");
+  await expect(page.getByText("Todavía no empieza la fragancia.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/listos$/)).toHaveCount(0);
+
+  // The first moment starts without asking anything: nobody could have been ready yet.
+  await page.getByRole("button", { name: "Empezar fragancia", exact: true }).click();
+  await expect(page.getByText("Fragancia · en seco", { exact: true })).toBeVisible();
+  await expect(page.getByText("0 de 1 listos", { exact: true })).toBeVisible();
+  await expect(guests).not.toContainText("listo");
+  await pick(ana, "Afrutado", "Mora");
+  await tab(ana, 2).click();
+  await ana.getByRole("button", { name: "Listo con la fragancia", exact: true }).click();
+  await expect(page.getByText("1 de 1 listos", { exact: true })).toBeVisible();
+  await expect(guests).toContainText("Ana · listo");
+
+  await page.getByRole("button", { name: "Empezar aroma", exact: true }).click();
+  await expect(page.getByText("Aroma · con el agua", { exact: true })).toBeVisible();
+  await expect(page.getByText("0 de 1 listos", { exact: true })).toBeVisible();
+  await expect(guests).not.toContainText("listo");
+
+  // An empty moment asks before moving on; cancelling keeps the room where it is.
+  const caliente = page.getByRole("button", { name: "Empezar caliente", exact: true });
+  await caliente.click();
+  await expect(page.getByText("Nadie ha marcado listo todavía. ¿Seguir de todos modos?", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(caliente).toBeFocused();
+  await expect(page.getByText("Aroma · con el agua", { exact: true })).toBeVisible();
+  for (const [label, line] of [
+    ["Empezar caliente", "Caliente · primer sorbo"],
+    ["Empezar tibio", "Tibio"],
+    ["Empezar frío", "Frío"],
+    ["Empezar el cierre", "Cierre"],
+  ]) {
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await page.getByRole("button", { name: "Sí, seguir", exact: true }).click();
+    await expect(page.getByText(line, { exact: true })).toBeVisible();
+    await expect(page.getByText("0 de 1 listos", { exact: true })).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Mostrar resultados", exact: true }).click();
+  await page.getByRole("button", { name: "Sí, seguir", exact: true }).click();
+  await expect(page.getByText("Listos para mostrar los resultados.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/listos$/)).toHaveCount(0);
+
+  // At the results each coffee takes today's two taps, and the count asks nothing.
+  await page.getByRole("button", { name: "Mostrar lo que encontró la sala" }).click();
+  await expect(page.getByText("Café 1: la sala está viendo el resultado")).toBeVisible();
+  await expect(page.getByText(/Nadie ha marcado listo/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Revelar quién era" }).click();
+  await expect(page.getByRole("article", { name: "Café 1 era…" })).toBeVisible();
+  await page.getByRole("button", { name: "Mostrar lo que encontró la sala" }).click();
+  await expect(page.getByText("Café 2: la sala está viendo el resultado")).toBeVisible();
+
+  await page.getByRole("button", { name: "Terminar la cata" }).click();
+  await expect(page.getByText("¿Terminar la cata? 1 café se queda sin resultado del grupo.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Sí, terminarla" }).click();
+  await expect(page.getByText("Terminada", { exact: true })).toBeVisible();
+  await ana.context().close();
+});

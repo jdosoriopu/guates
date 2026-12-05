@@ -65,6 +65,7 @@ export const api = {
   deleteCata: (id) => request(cata(id), { method: "DELETE" }),
   cataOptions: () => request("/catas/opciones"),
   openCata: (id) => post(`${cata(id)}/abrir`),
+  enterStage: (id, stage) => post(`${cata(id)}/etapas/${encodeURIComponent(stage)}`),
   openCoffee: (id, p) => post(`${cata(id)}/cafes/${encodeURIComponent(p)}/abrir`),
   countCoffee: (id, p) => post(`${cata(id)}/cafes/${encodeURIComponent(p)}/recuento`),
   revealCoffee: (id, p) => post(`${cata(id)}/cafes/${encodeURIComponent(p)}/revelar`),

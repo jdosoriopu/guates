@@ -128,3 +128,46 @@ test("the host's next step is the count, then the reveal", () => {
   assert.equal(confirmStillValid({ kind: "recuento", position: 1 }, evening("abierto", "pendiente")), true);
   assert.equal(confirmStillValid({ kind: "recuento", position: 1 }, evening("recuento", "pendiente")), false);
 });
+
+test("the host's button walks the stages, then the coffees, then ends", () => {
+  const night = (stage, a = "pendiente", b = "pendiente") => ({
+    status: "abierta",
+    format: "momentos",
+    stage,
+    stageDone: 0,
+    coffees: [{ position: 1, state: a }, { position: 2, state: b }],
+    guests: [],
+  });
+  assert.deepEqual(nextAction(night(null)), { kind: "etapa", stage: "fragancia", label: "Empezar fragancia" });
+  assert.deepEqual(nextAction(night("fragancia")), { kind: "etapa", stage: "aroma", label: "Empezar aroma" });
+  assert.deepEqual(nextAction(night("aroma")), { kind: "etapa", stage: "caliente", label: "Empezar caliente" });
+  assert.deepEqual(nextAction(night("caliente")), { kind: "etapa", stage: "tibio", label: "Empezar tibio" });
+  assert.deepEqual(nextAction(night("tibio")), { kind: "etapa", stage: "frio", label: "Empezar frío" });
+  assert.deepEqual(nextAction(night("frio")), { kind: "etapa", stage: "cierre", label: "Empezar el cierre" });
+  assert.deepEqual(nextAction(night("cierre")), { kind: "etapa", stage: "resultados", label: "Mostrar resultados" });
+  assert.deepEqual(nextAction(night("resultados")), { kind: "recuento", position: 1, label: "Mostrar lo que encontró la sala" });
+  assert.deepEqual(nextAction(night("resultados", "recuento")), { kind: "revelar", position: 1, label: "Revelar quién era" });
+  assert.deepEqual(nextAction(night("resultados", "revelado")), { kind: "recuento", position: 2, label: "Mostrar lo que encontró la sala" });
+  assert.deepEqual(nextAction(night("resultados", "revelado", "recuento")), { kind: "revelar", position: 2, label: "Revelar quién era" });
+  assert.deepEqual(nextAction(night("resultados", "revelado", "revelado")), { kind: "terminar", label: "Terminar la cata" });
+  assert.equal(nextAction({ ...night("aroma"), status: "terminada" }), null);
+
+  const cafes = { status: "abierta", format: "cafes", stage: null, coffees: [{ position: 1, state: "pendiente" }, { position: 2, state: "pendiente" }] };
+  assert.deepEqual(nextAction(cafes), { kind: "abrir-cafe", position: 1, label: "Abrir café 1" });
+  assert.deepEqual(nextAction({ ...cafes, coffees: [{ position: 1, state: "abierto" }, { position: 2, state: "pendiente" }] }), {
+    kind: "recuento",
+    position: 1,
+    label: "Mostrar lo que encontró la sala",
+  });
+});
+
+test("a stage confirmation dies if the evening moved on", () => {
+  const night = (stage, status = "abierta") => ({ status, format: "momentos", stage, stageDone: 0, coffees: [{ position: 1, state: "pendiente" }], guests: [] });
+  const aroma = { kind: "etapa", stage: "aroma" };
+  assert.equal(confirmStillValid(aroma, night("fragancia")), true);
+  assert.equal(confirmStillValid(aroma, night("aroma")), false);
+  assert.equal(confirmStillValid(aroma, night("caliente")), false);
+  assert.equal(confirmStillValid(aroma, night("fragancia", "terminada")), false);
+  assert.equal(confirmStillValid({ kind: "etapa", stage: "resultados" }, night("cierre")), true);
+  assert.equal(confirmStillValid({ kind: "etapa", stage: "resultados" }, night("resultados")), false);
+});
